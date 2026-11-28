@@ -6,6 +6,7 @@ Binds to 127.0.0.1 only: nothing leaves this computer. Standard library only.
 """
 import argparse, csv, io, json, os, re, sqlite3, time, urllib.request
 import accounts
+import admin_ai
 import agent_tools
 import local_ai
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -455,6 +456,20 @@ class H(BaseHTTPRequestHandler):
             if self.path.startswith("/api/admin/"):
                 me = self.require(ADMIN_ROLES)
                 if not me: return
+                if self.path == "/api/admin/assistant":
+                    with db() as c:
+                        res = admin_ai.answer(c, me, str(body.get("text") or "")[:400], admin_health(), LOCAL_MODEL)
+                    return self.send(200, res)
+                if self.path == "/api/admin/assistant/cancel":
+                    admin_ai.cancel(me, str(body.get("id") or ""))
+                    return self.send(200, {"ok": True})
+                if self.path == "/api/admin/assistant/confirm":
+                    try:
+                        with db() as c:
+                            res = admin_ai.confirm(c, me, str(body.get("id") or ""), self.ip())
+                    except accounts.AccountError as e:
+                        return self.send(400, {"error": str(e)})
+                    return self.send(200, res)
                 try:
                     with db() as c:
                         if self.path == "/api/admin/decide":

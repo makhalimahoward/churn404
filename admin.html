@@ -115,6 +115,29 @@
         </section>
     </div>
 
+    <!-- ========== Assistant: ask questions, and give instructions that need your Confirm ========== -->
+    <button class="ai-fab" id="aiFab" type="button" aria-label="Open the assistant" aria-expanded="false"
+        aria-controls="aiPanel"><i class="ri-sparkling-2-fill"></i></button>
+    <section class="ai-panel" id="aiPanel" role="dialog" aria-label="Assistant" hidden>
+        <header class="ai-head">
+            <span class="ai-mark"><i class="ri-sparkling-2-fill"></i></span>
+            <div><b>Assistant</b><small>Asks you before it changes anything</small></div>
+            <button id="aiClear" type="button" title="New chat" aria-label="New chat"><i
+                    class="ri-refresh-line"></i></button>
+            <button id="aiClose" type="button" title="Close" aria-label="Close"><i class="ri-close-line"></i></button>
+        </header>
+        <div class="ai-msgs" id="aiMsgs" aria-live="polite"></div>
+        <div class="ai-chips" id="aiChips"></div>
+        <div class="ai-foot">
+            <div class="ai-row">
+                <textarea id="aiIn" rows="1" placeholder="Ask, or tell me what to do…" aria-label="Message"></textarea>
+                <button class="ai-send" id="aiSend" type="button" aria-label="Send"><i
+                        class="ri-arrow-up-line"></i></button>
+            </div>
+            <p class="ai-note">Runs on this computer. Nothing changes until you press Confirm.</p>
+        </div>
+    </section>
+
     <!-- Needs attention: everything in one place when there are more than three -->
     <dialog class="modal" id="attnModal" aria-labelledby="attnTitle">
         <header>

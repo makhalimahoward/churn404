@@ -222,7 +222,7 @@
       s,
       v,
     ]) => `<li class="${cls}"><i class="${ic}"></i><div><b>${esc(t)}</b><small>${esc(s)}</small></div>
-          ${v ? `<a class="link" data-go="${v}">Open</a>` : "<span></span>"}</li>`;
+          ${v ? `<button class="go" type="button" data-go="${v}">Open<i class="ri-arrow-right-line"></i></button>` : "<span></span>"}</li>`;
     if (!items.length)
       items.push([
         "ok",
@@ -451,6 +451,186 @@
   $("#attnModal").addEventListener("click", (e) => {
     if (e.target.id === "attnModal") e.target.close();
   }); // click on the backdrop
+
+  // ========== 8.7 Assistant: questions, and instructions that wait for your Confirm ==========
+  const ai = {
+    box: $("#aiMsgs"),
+    chips: $("#aiChips"),
+    input: $("#aiIn"),
+    send: $("#aiSend"),
+    busy: false,
+    started: false,
+  };
+  const AI_START = [
+    { label: "What's pending?", text: "what's pending?" },
+    { label: "Summary", text: "give me a summary" },
+    { label: "Who's online?", text: "who is signed in?" },
+    { label: "Recent activity", text: "recent activity" },
+  ];
+  // text from the server: escape first, then turn **bold** and "- " lines into markup
+  const fmt = (text) => {
+    const bold = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+    let out = "",
+      list = [];
+    const flush = () => {
+      if (list.length)
+        out +=
+          "<ul>" + list.map((l) => `<li>${bold(l)}</li>`).join("") + "</ul>";
+      list = [];
+    };
+    String(text)
+      .split("\n")
+      .forEach((line) => {
+        if (line.startsWith("- ")) list.push(line.slice(2));
+        else {
+          flush();
+          if (line.trim()) out += `<p>${bold(line)}</p>`;
+        }
+      });
+    flush();
+    return out;
+  };
+  const aiAdd = (cls, html) => {
+    const d = document.createElement("div");
+    d.className = cls;
+    d.innerHTML = html;
+    ai.box.appendChild(d);
+    ai.box.scrollTop = ai.box.scrollHeight;
+    return d;
+  };
+  const aiChips = (items = []) => {
+    ai.chips.innerHTML = items
+      .map(
+        (c) =>
+          `<button class="ai-chip" type="button" data-say="${esc(c.text)}">${esc(c.label)}</button>`,
+      )
+      .join("");
+  };
+  const aiCard = (p) =>
+    aiAdd(
+      "ai-card",
+      `${p.elevated ? '<span class="flag">Full admin access</span>' : ""}${fmt(p.summary)}
+       <div class="acts">
+         <button class="go" type="button" data-confirm="${esc(p.id)}">${esc(p.label)}<i class="ri-check-line"></i></button>
+         <button class="btn btn-ghost" type="button" data-cancel="${esc(p.id)}">Cancel</button>
+       </div>`,
+    );
+  function aiReset() {
+    ai.box.innerHTML = "";
+    aiAdd(
+      "ai-m a",
+      fmt(
+        "Hi. Ask me about access, or tell me what to do, for example **approve Tinashe**. I will ask you to confirm before anything changes.",
+      ),
+    );
+    aiChips(AI_START);
+  }
+  async function aiAsk(text) {
+    text = String(text || "").trim();
+    if (!text || ai.busy) return;
+    ai.busy = true;
+    ai.send.disabled = true;
+    ai.input.value = "";
+    aiGrow();
+    aiAdd("ai-m u", `<p>${esc(text)}</p>`);
+    aiChips();
+    const wait = aiAdd(
+      "ai-m a ai-dots",
+      "<span></span><span></span><span></span>",
+    );
+    try {
+      const r = await api("/api/admin/assistant", { text });
+      wait.remove();
+      aiAdd("ai-m a", fmt(r.reply));
+      (r.proposals || []).forEach(aiCard);
+      aiChips(r.chips);
+    } catch (err) {
+      wait.remove();
+      aiAdd("ai-m a err", `<p>${esc(err.message)}</p>`);
+    }
+    ai.busy = false;
+    ai.send.disabled = false;
+    ai.input.focus();
+  }
+  function aiGrow() {
+    ai.input.style.height = "auto";
+    ai.input.style.height = Math.min(ai.input.scrollHeight, 90) + "px";
+  }
+  function aiOpen(on) {
+    const fab = $("#aiFab");
+    $("#aiPanel").hidden = !on;
+    fab.classList.toggle("open", on);
+    fab.setAttribute("aria-expanded", String(on));
+    fab.setAttribute(
+      "aria-label",
+      on ? "Close the assistant" : "Open the assistant",
+    );
+    fab.querySelector("i").className = on
+      ? "ri-close-line"
+      : "ri-sparkling-2-fill";
+    if (on) {
+      if (!ai.started) {
+        aiReset();
+        ai.started = true;
+      }
+      ai.input.focus();
+    }
+  }
+  $("#aiFab").addEventListener("click", () => aiOpen($("#aiPanel").hidden));
+  $("#aiClose").addEventListener("click", () => aiOpen(false));
+  $("#aiClear").addEventListener("click", aiReset);
+  $("#aiSend").addEventListener("click", () => aiAsk(ai.input.value));
+  ai.input.addEventListener("input", aiGrow);
+  ai.input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      aiAsk(ai.input.value);
+    }
+  });
+  ai.chips.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-say]");
+    if (b) aiAsk(b.dataset.say);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (
+      e.key === "Escape" &&
+      !$("#aiPanel").hidden &&
+      !document.querySelector("dialog[open]")
+    )
+      aiOpen(false);
+  });
+  // Confirm / Cancel on an action card. Only these buttons ever change anything.
+  ai.box.addEventListener("click", async (e) => {
+    const ok = e.target.closest("[data-confirm]"),
+      no = e.target.closest("[data-cancel]");
+    if (!ok && !no) return;
+    const card = (ok || no).closest(".ai-card");
+    card.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    const finish = (msg, cls = "", icon = "ri-check-line") => {
+      card.classList.add("done");
+      card.insertAdjacentHTML(
+        "beforeend",
+        `<div class="res ${cls}"><i class="${icon}"></i>${esc(msg)}</div>`,
+      );
+      ai.box.scrollTop = ai.box.scrollHeight;
+    };
+    if (no) {
+      api("/api/admin/assistant/cancel", { id: no.dataset.cancel }).catch(
+        () => {},
+      );
+      return finish("Cancelled. Nothing changed.", "muted", "ri-close-line");
+    }
+    try {
+      const r = await api("/api/admin/assistant/confirm", {
+        id: ok.dataset.confirm,
+      });
+      finish(r.message);
+      await load();
+      if (!$("#v-audit").hidden) await loadAudit();
+    } catch (err) {
+      finish(err.message, "bad", "ri-error-warning-line");
+    }
+  });
 
   // ========== 9.0 Theme (same switch and memory as the landing page) ==========
   const root = document.documentElement;
