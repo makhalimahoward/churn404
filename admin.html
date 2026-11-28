@@ -7,25 +7,21 @@
     <title>Churn404 · IT Administrator</title>
     <link href="/assets/css/fonts.css" rel="stylesheet">
     <link href="/assets/css/remixicon.css" rel="stylesheet">
+    <link href="/assets/css/neu.css" rel="stylesheet">
     <link href="/assets/css/admin.css" rel="stylesheet">
 </head>
 
 <body>
-    <!-- ========== 1.0 Sidebar (same pill as the main dashboard) ========== -->
-    <aside class="side">
-        <div class="sb-brand"><span class="badge"><img src="/assets/images/logo-two.png" alt="BancABC"></span><b>Churn<span>404</span></b></div>
-        <nav class="nav" id="nav">
-            <a data-v="overview" class="on"><i class="ri-dashboard-3-line"></i><span>Overview</span></a>
-            <a data-v="requests"><i class="ri-user-add-line"></i><span>Requests</span><em id="navPending" hidden></em></a>
-            <a data-v="team"><i class="ri-team-line"></i><span>Team</span></a>
-            <a data-v="audit"><i class="ri-file-shield-2-line"></i><span>Audit log</span></a>
-        </nav>
-        <div class="sb-foot">
-            <button class="icon-btn" id="theme" type="button" aria-label="Toggle dark mode"><i class="ri-moon-line"></i></button>
-            <div class="staff"><span class="sav" id="initials">IT<i></i></span><b id="who"></b><small>IT Administrator</small></div>
-            <button class="icon-btn" id="logout" type="button" aria-label="Log out" title="Log out"><i class="ri-logout-box-r-line"></i></button>
-        </div>
-    </aside>
+    <!-- ========== 1.0 Sidebar (same pill as the landing page) ========== -->
+    <nav class="side neu-glass" id="nav" aria-label="Main">
+        <div class="logo" title="BancABC"><img src="/assets/images/logo-two-mark.png" alt="BancABC"></div>
+        <a data-v="overview" class="on"><i class="ri-dashboard-3-line"></i>Overview</a>
+        <a data-v="requests"><i class="ri-user-add-line"></i>Requests<em id="navPending" hidden></em></a>
+        <a data-v="team"><i class="ri-team-line"></i>Team</a>
+        <a data-v="audit"><i class="ri-file-shield-2-line"></i>Audit log</a>
+        <button id="theme" type="button" aria-label="Toggle dark mode"><i class="ri-moon-line"></i>Theme</button>
+        <button id="logout" type="button" aria-label="Log out"><i class="ri-logout-box-r-line"></i>Log out</button>
+    </nav>
 
     <div class="content">
         <!-- ========== 2.0 Hero: navy, amber circles, KPI tiles ========== -->
@@ -33,13 +29,16 @@
             <div class="ribbon" aria-hidden="true"></div>
             <div class="hero-t">
                 <div>
-                    <h1 id="h1">Access and security</h1>
-                    <p id="sub">You decide who gets in. Customer data stays with the business teams.</p>
+                    <span class="brand-chip"><img src="/assets/images/logo-three.png"
+                            alt="BancABC, part of Atlas Mara"></span>
+                    <h1 id="h1" class="sr-only">Access and security</h1>
+                    <p id="sub" class="sr-only">You decide who gets in. Customer data stays with the business teams.</p>
                 </div>
                 <div class="pills">
                     <span class="pill"><i class="ri-calendar-line"></i><span id="date"></span></span>
                     <span class="pill"><i class="ri-time-line"></i><span id="sessH">Sessions end after 12h</span></span>
-                    <a class="cta" href="/api/admin/audit?format=csv&amp;limit=5000"><i class="ri-download-2-line"></i>Export audit log</a>
+                    <a class="cta" href="/api/admin/audit?format=csv&amp;limit=5000"><i
+                            class="ri-download-2-line"></i>Export audit log</a>
                 </div>
             </div>
             <div class="tiles" id="tiles"></div>
@@ -51,21 +50,24 @@
         <div class="view grid" id="v-overview">
             <div class="stack">
                 <section class="card">
-                    <header><h2><i class="ri-alarm-warning-line"></i>Needs attention</h2></header>
+                    <header>
+                        <h2><i class="ri-alarm-warning-line"></i>Needs attention</h2>
+                    </header>
                     <ul class="attn" id="attn"></ul>
+                    <button class="more" id="attnMore" type="button" hidden></button>
                 </section>
                 <section class="card">
-                    <header><h2><i class="ri-team-line"></i>Team</h2><a class="link" data-go="team">Manage</a></header>
+                    <header>
+                        <h2><i class="ri-team-line"></i>Team</h2><a class="link" data-go="team">Manage</a>
+                    </header>
                     <div id="teamMini"></div>
                 </section>
             </div>
             <div class="stack">
                 <section class="card">
-                    <header><h2><i class="ri-history-line"></i>Recent activity</h2><a class="link" data-go="audit">Full log</a></header>
-                    <ol class="feed" id="recent"></ol>
-                </section>
-                <section class="card">
-                    <header><h2><i class="ri-pulse-line"></i>System health</h2></header>
+                    <header>
+                        <h2><i class="ri-pulse-line"></i>System health</h2>
+                    </header>
                     <dl class="health" id="health"></dl>
                 </section>
             </div>
@@ -73,28 +75,54 @@
 
         <!-- ========== 4.0 Access requests ========== -->
         <section class="view card" id="v-requests" hidden>
-            <header><h2><i class="ri-user-add-line"></i>Waiting for approval</h2><span class="count" id="pendingCount">0</span></header>
-            <p class="hint">Give each person the least access they need. Relationship Managers see their branch's calls; Marketing sees the bank-wide picture. Nobody can request IT Administrator.</p>
+            <header>
+                <h2><i class="ri-user-add-line"></i>Waiting for approval</h2><span class="count"
+                    id="pendingCount">0</span>
+            </header>
+            <p class="hint">Give each person the least access they need. Relationship Managers see their branch's calls;
+                Marketing sees the bank-wide picture. Nobody can request IT Administrator.</p>
             <div id="pending"></div>
         </section>
 
         <!-- ========== 5.0 Team ========== -->
         <section class="view card" id="v-team" hidden>
-            <header><h2><i class="ri-team-line"></i>Team</h2><span class="hint" id="dormantHint"></span></header>
-            <div class="table-wrap"><table class="tbl" id="team"></table></div>
+            <header>
+                <h2><i class="ri-team-line"></i>Team</h2><span class="hint" id="dormantHint"></span>
+            </header>
+            <div class="table-wrap">
+                <table class="tbl" id="team"></table>
+            </div>
         </section>
 
         <!-- ========== 6.0 Audit log (read only) ========== -->
         <section class="view card" id="v-audit" hidden>
-            <header><h2><i class="ri-file-shield-2-line"></i>Audit log</h2><span class="lock"><i class="ri-lock-line"></i>Read only. Records cannot be edited or deleted.</span></header>
+            <header>
+                <h2><i class="ri-file-shield-2-line"></i>Audit log</h2><span class="lock"><i
+                        class="ri-lock-line"></i>Read only. Records cannot be edited or deleted.</span>
+            </header>
             <div class="filters">
-                <label class="search"><i class="ri-search-line"></i><input id="aq" type="search" placeholder="Search who, target or detail"></label>
-                <select id="aAction"><option value="">All actions</option></select>
-                <a class="btn btn-ghost" id="aCsv" href="/api/admin/audit?format=csv&amp;limit=5000"><i class="ri-download-2-line"></i>CSV</a>
+                <label class="search"><i class="ri-search-line"></i><input id="aq" type="search"
+                        placeholder="Search who, target or detail"></label>
+                <select id="aAction">
+                    <option value="">All actions</option>
+                </select>
+                <a class="btn btn-ghost" id="aCsv" href="/api/admin/audit?format=csv&amp;limit=5000"><i
+                        class="ri-download-2-line"></i>CSV</a>
             </div>
-            <div class="table-wrap"><table class="tbl" id="audit"></table></div>
+            <div class="table-wrap">
+                <table class="tbl" id="audit"></table>
+            </div>
         </section>
     </div>
+
+    <!-- Needs attention: everything in one place when there are more than three -->
+    <dialog class="modal" id="attnModal" aria-labelledby="attnTitle">
+        <header>
+            <h2 id="attnTitle"><i class="ri-alarm-warning-line"></i>Needs attention</h2>
+            <button class="x" id="attnClose" type="button" aria-label="Close"><i class="ri-close-line"></i></button>
+        </header>
+        <ul class="attn" id="attnAll"></ul>
+    </dialog>
 
     <script src="/assets/js/admin.js" defer></script>
 </body>

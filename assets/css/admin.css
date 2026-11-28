@@ -49,17 +49,24 @@ body {
     var(--bg);
 }
 
-h1, h2, .tile b, .sb-brand b {
+h1,
+h2,
+.tile b,
+.sb-brand b {
   font-family: Manrope, system-ui, sans-serif;
   font-weight: 800;
 }
 
-button, input, select {
+button,
+input,
+select {
   font: inherit;
   color: inherit;
 }
 
-button, a[data-go], .nav a {
+button,
+a[data-go],
+.side a {
   cursor: pointer;
 }
 
@@ -77,106 +84,99 @@ a {
   outline-offset: 2px;
 }
 
-/* ========== 2.0 Sidebar (pill, fixed left, as on the dashboard) ========== */
+/* ========== 2.0 Sidebar (floating pill, same as the landing page) ========== */
 .side {
   position: fixed;
   left: 24px;
   top: 50%;
   transform: translateY(-50%);
-  width: 92px;
-  max-height: calc(100vh - 32px);
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 20px 8px 16px;
-  border-radius: 36px;
-  background: var(--side);
-  border: 1px solid rgba(255, 255, 255, .6);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  box-shadow: 0 18px 44px rgba(13, 52, 96, .18);
-}
-
-.sb-brand {
+  z-index: 10;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  margin-bottom: 18px;
+  padding: 18px 10px;
+  border-radius: 999px;
+  background: var(--glass-card);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    0 0 .3rem var(--shadow-dark),
+    5px 5px .5rem var(--shadow-light),
+    5px 5px .6rem var(--shadow-dark),
+    inset 1px 1px #fff,
+    inset -1px -1px #fff,
+    inset 4px 4px .2rem #00000010;
 }
 
-/* the logo sits on a white badge with an amber ring so it shows in both themes */
-.badge {
+.side .logo {
   display: grid;
   place-items: center;
   width: 46px;
   height: 46px;
+  margin-bottom: 8px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 0 3px var(--amber), 0 6px 14px rgba(13, 52, 96, .25);
+  background: var(--navy);
+  overflow: hidden;
 }
 
-.badge img {
-  width: 26px;
+.side .logo img {
+  width: 62%;
   height: auto;
+  object-fit: contain;
 }
 
-.sb-brand b {
-  font-size: 13.5px;
-  line-height: 1;
-}
-
-.sb-brand b span {
-  color: var(--amber-hover);
-}
-
-.nav {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  margin-bottom: 16px;
-}
-
-.nav a {
+.side a,
+.side button {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 10px 2px;
-  border-radius: 20px;
+  gap: 2px;
+  width: 64px;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
   color: var(--muted);
-  font-size: 11.5px;
-  line-height: 1.15;
-  text-align: center;
+  font: 12px "Varela Round", sans-serif;
+  cursor: pointer;
+}
+
+.side a i,
+.side button i {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 28px;
+  border-radius: 14px;
+  font-size: 20px;
   transition: background .15s, color .15s;
 }
 
-.nav a i {
-  font-size: 23px;
+.side a:hover,
+.side button:hover,
+.side a:focus-visible,
+.side button:focus-visible {
+  outline: none;
   color: var(--ink);
 }
 
-.nav a:hover {
+/* current page: covered in a light shade of the blue */
+.side a.on {
   color: var(--ink);
+  background: rgba(13, 52, 96, .1);
 }
 
-.nav a.on {
-  background: var(--navy);
-  color: #fff;
-  box-shadow: 0 10px 18px rgba(13, 52, 96, .3);
+html[data-theme="dark"] .side a.on {
+  background: rgba(120, 170, 240, .22);
 }
 
-.nav a.on i {
-  color: var(--amber);
-}
-
-.nav em {
+.side em {
   position: absolute;
-  top: 4px;
-  right: 14px;
+  top: 2px;
+  right: 8px;
   min-width: 18px;
   padding: 0 5px;
   border-radius: 99px;
@@ -186,76 +186,6 @@ a {
   font-size: 11px;
   font-weight: 700;
   line-height: 18px;
-}
-
-.sb-foot {
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
-
-.icon-btn {
-  width: 38px;
-  height: 38px;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: var(--card);
-  font-size: 17px;
-  transition: transform .15s;
-}
-
-.icon-btn:hover {
-  transform: translateY(-1px);
-}
-
-.staff {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 1px;
-}
-
-.sav {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: var(--navy-tint);
-  color: var(--navy);
-  font-family: Manrope, sans-serif;
-  font-weight: 800;
-}
-
-html[data-theme="dark"] .sav {
-  color: var(--ink);
-}
-
-.sav i {
-  position: absolute;
-  right: 1px;
-  bottom: 1px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--low);
-  border: 2px solid var(--card);
-}
-
-.staff b {
-  margin-top: 5px;
-  font-size: 11.5px;
-  font-weight: 400;
-  line-height: 1.15;
-}
-
-.staff small {
-  font-size: 10px;
-  color: var(--muted);
 }
 
 /* ========== 3.0 Content column ========== */
@@ -292,7 +222,9 @@ html[data-theme="dark"] .sav {
   height: 230px;
   right: -70px;
   bottom: -150px;
-  background: var(--amber);
+  background: #7FB2F0;
+  opacity: .35;
+  filter: blur(34px);
 }
 
 .hero::after {
@@ -300,7 +232,8 @@ html[data-theme="dark"] .sav {
   height: 110px;
   right: 150px;
   bottom: -70px;
-  border: 12px solid rgba(255, 165, 0, .5);
+  border: 12px solid rgba(160, 200, 255, .22);
+  filter: blur(5px);
 }
 
 .ribbon {
@@ -319,6 +252,26 @@ html[data-theme="dark"] .sav {
   align-items: center;
   gap: 20px;
   flex-wrap: wrap;
+}
+
+.brand-chip {
+  display: block;
+  line-height: 0;
+}
+
+.brand-chip img {
+  height: 104px;
+  width: auto;
+}
+
+/* the page title is still there for screen readers; the logo takes its place */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .hero h1 {
@@ -450,14 +403,14 @@ html[data-theme="dark"] .sav {
 .card {
   padding: 20px 22px;
   border-radius: 22px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-bottom: 4px solid var(--navy);
-  box-shadow: var(--shadow);
+  /* flat: no fill, no shadow, just a thin grey border */
+  background: transparent;
+  border: 1px solid #D3D9E3;
+  box-shadow: none;
 }
 
 html[data-theme="dark"] .card {
-  border-bottom-color: var(--amber);
+  border-color: rgba(255, 255, 255, .16);
 }
 
 .card header {
@@ -536,10 +489,30 @@ html[data-theme="dark"] .link {
   align-items: center;
   padding: 10px 12px;
   border-radius: 14px;
-  background: var(--navy-tint);
+  /* neu-glass, same recipe as the sidebar pill */
+  background: var(--glass-card);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    0 0 .3rem var(--shadow-dark),
+    5px 5px .5rem var(--shadow-light),
+    5px 5px .6rem var(--shadow-dark),
+    inset 1px 1px #fff,
+    inset -1px -1px #fff,
+    inset 4px 4px .2rem #00000010;
 }
 
-.attn li > i {
+html[data-theme="dark"] .attn li {
+  box-shadow:
+    0 0 .3rem var(--shadow-dark),
+    5px 5px .5rem var(--shadow-light),
+    5px 5px .6rem var(--shadow-dark),
+    inset 1px 1px #ffffff1a,
+    inset -1px -1px #ffffff0d;
+}
+
+.attn li>i {
   display: grid;
   place-items: center;
   width: 34px;
@@ -550,15 +523,15 @@ html[data-theme="dark"] .link {
   color: var(--navy);
 }
 
-html[data-theme="dark"] .attn li > i {
+html[data-theme="dark"] .attn li>i {
   color: var(--amber);
 }
 
-.attn li.high > i {
+.attn li.high>i {
   color: var(--high);
 }
 
-.attn li.ok > i {
+.attn li.ok>i {
   color: var(--low);
 }
 
@@ -571,6 +544,80 @@ html[data-theme="dark"] .attn li > i {
 .attn small {
   color: var(--muted);
   font-size: 12px;
+}
+
+/* "Show N more" under the first three, and the modal it opens */
+.more {
+  width: 100%;
+  margin-top: 12px;
+  padding: 9px 14px;
+  border: 1px solid #D3D9E3;
+  border-radius: 12px;
+  background: transparent;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.more:hover {
+  background: var(--navy-tint);
+}
+
+html[data-theme="dark"] .more {
+  border-color: rgba(255, 255, 255, .16);
+}
+
+dialog.modal {
+  margin: auto;
+  width: min(560px, calc(100vw - 32px));
+  max-height: 80vh;
+  overflow-y: auto;
+  padding: 20px 22px 24px;
+  border: 1px solid var(--glass-border);
+  border-radius: 22px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 24px 60px -20px rgba(0, 0, 0, .45);
+}
+
+dialog.modal::backdrop {
+  background: rgba(8, 26, 48, .4);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+dialog.modal header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+dialog.modal h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+}
+
+dialog.modal h2 i {
+  color: var(--amber);
+}
+
+.x {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--navy-tint);
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.x:hover {
+  background: var(--navy);
+  color: #fff;
 }
 
 /* ========== 5.2 Recent activity feed ========== */
@@ -652,9 +699,17 @@ html[data-theme="dark"] .feed .dot {
   background: var(--muted);
 }
 
-.chip.good::before { background: var(--low); }
-.chip.bad::before { background: var(--high); }
-.chip.warn::before { background: var(--med); }
+.chip.good::before {
+  background: var(--low);
+}
+
+.chip.bad::before {
+  background: var(--high);
+}
+
+.chip.warn::before {
+  background: var(--med);
+}
 
 /* ========== 6.0 Tables, rows, controls ========== */
 .table-wrap {
@@ -823,28 +878,47 @@ select:disabled {
 
 /* ========== 7.0 Smaller screens: sidebar becomes a bottom bar ========== */
 @media (max-width: 1100px) {
-  .tiles { grid-template-columns: repeat(3, 1fr); }
-  .grid { grid-template-columns: 1fr; }
+  .tiles {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 760px) {
-  .content { padding: 16px 16px 110px; }
+  .content {
+    padding: 16px 16px 110px;
+  }
+
   .side {
     top: auto;
     bottom: 12px;
-    left: 12px;
-    right: 12px;
-    transform: none;
-    width: auto;
+    left: 50%;
+    transform: translateX(-50%);
     flex-direction: row;
     padding: 6px 10px;
-    border-radius: 28px;
   }
-  .sb-brand, .staff { display: none; }
-  .nav { flex-direction: row; margin: 0; }
-  .nav a { flex: 1; }
-  .sb-foot { flex-direction: row; margin: 0 0 0 6px; }
-  .tiles { grid-template-columns: repeat(2, 1fr); }
-  .row { grid-template-columns: 1fr; }
-  .controls { justify-content: flex-start; }
+
+  .side .logo {
+    display: none;
+  }
+
+  .side a,
+  .side button {
+    width: 54px;
+  }
+
+  .tiles {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .row {
+    grid-template-columns: 1fr;
+  }
+
+  .controls {
+    justify-content: flex-start;
+  }
 }
