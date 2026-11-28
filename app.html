@@ -254,6 +254,22 @@
             line-height: 1.15
         }
 
+        .logout {
+            margin-top: 8px;
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            display: grid;
+            place-items: center;
+            font-size: 16px;
+            color: var(--muted);
+            box-shadow: var(--raise)
+        }
+
+        .logout:hover {
+            color: var(--ink)
+        }
+
         .staff small {
             font-size: 10.5px;
             color: var(--muted);
@@ -1842,8 +1858,9 @@
                 <a data-v="compare"><i class="ri-scales-3-line"></i><span>Model check</span></a>
                 <a data-v="health"><i class="ri-heart-pulse-line"></i><span>Data health</span></a>
             </nav>
-            <div class="staff" title="Relationship manager">
-                <span class="sav">RM<i></i></span><b>Relationship manager</b>
+            <div class="staff" id="staff" title="">
+                <span class="sav" id="staffIni">··<i></i></span><b id="staffName"></b><small id="staffRole"></small>
+                <button class="logout" id="logout" type="button" title="Log out" aria-label="Log out"><i class="ri-logout-box-r-line"></i></button>
             </div>
         </aside>
 
@@ -1914,7 +1931,20 @@
             grow: { label: "Grow", icon: "ri-seedling-line", act: "Review one product", icon2: "ri-gift-line" },
             leave: { label: "Leave alone", icon: "ri-moon-line", act: "No contact", icon2: "ri-pause-circle-line" }
         };
-        const STAFF = { name: "Relationship manager", first: "", role: "Relationship manager", branch: "" };
+        // the signed-in person, filled from /api/auth/me below (the server refuses this page without a session)
+        const STAFF = { name: "", first: "", role: "", branch: "" };
+        fetch("/api/auth/me").then(r => r.json()).then(({ user }) => {
+            if (!user) return location.replace("/");
+            Object.assign(STAFF, { name: user.name, first: user.name.split(" ")[0], role: user.role_label, branch: user.branch || "" });
+            document.getElementById("staffIni").firstChild.textContent = user.name.split(" ").map(w => w[0]).slice(0, 2).join("").toUpperCase();
+            document.getElementById("staffName").textContent = STAFF.first;
+            document.getElementById("staffRole").textContent = user.role === "rm" ? (STAFF.branch || "Relationship Manager") : "Marketing";
+            document.getElementById("staff").title = `${user.name} · ${user.role_label}${user.branch ? " · " + user.branch : ""}`;
+        });
+        document.getElementById("logout").addEventListener("click", async () => {
+            await fetch("/api/auth/logout", { method: "POST" });
+            location.replace("/");
+        });
         const PW = { "Foreign Currency Account": "buy foreign currency often", "Fixed Deposit": "deposit cash regularly", "Credit Card": "spend steadily by card" };
         const OUTCOME_GROUPS = [
             ["Keep it open (pick a date)", [["follow_up::Needs another call", "Needs another call"], ["waiting::Waiting on customer", "Waiting on customer"], ["follow_up::Other", "Something else, type it"]]],
@@ -1951,7 +1981,7 @@
         const find = id => D.find(c => c.id === id);
         const n0 = x => Number(x || 0).toLocaleString("en-GB");
         const esc = s => String(s).replace(/[&<>"]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[m]));
-        const api = (u, o) => fetch(u, o).then(r => { if (!r.ok) throw new Error(u); return r.json() });
+        const api = (u, o) => fetch(u, o).then(r => { if (r.status === 401) location.replace("/"); if (!r.ok) throw new Error(u); return r.json() });
         const post = (u, b) => api(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
         const OFFLINE = `<div class="empty"><i class="ri-wifi-off-line"></i><p style="margin-top:8px">Cannot reach the Churn404 server. Start it with <b>python server.py</b> and reload this page.</p></div>`;
 

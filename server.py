@@ -4,7 +4,7 @@ Staff actions and case states are saved in a local SQLite database (output/churn
 Run:  python server.py [--out output] [--port 8000]   then open http://127.0.0.1:8000
 Binds to 127.0.0.1 only: nothing leaves this computer. Standard library only.
 """
-import argparse, csv, json, os, re, sqlite3, time
+import argparse, csv, io, json, os, re, sqlite3, time, urllib.request
 import accounts
 import agent_tools
 import local_ai
@@ -20,7 +20,9 @@ ap.add_argument("--port", type=int, default=8000)
 args = ap.parse_args()
 OUT = Path(args.out)
 CFG = json.load(open(HERE / "settings.json"))
-STAFF = CFG.get("staff_name", "Relationship manager")
+STAFF = CFG.get("staff_name", "Relationship manager")   # fallback only; actions are signed by the logged-in user
+DATA_ROLES = ("rm", "marketing")    # customer data. The IT Administrator is kept out on purpose (segregation of duties)
+ADMIN_ROLES = ("it_admin",)
 TYPES = ["save", "warm", "grow", "leave"]
 CONTENT_TYPES = {"html": "text/html", "css": "text/css", "js": "application/javascript",
                  "png": "image/png", "svg": "image/svg+xml", "woff2": "font/woff2"}
@@ -163,7 +165,7 @@ def api_actions():
         rows = [dict(r) for r in c.execute("SELECT * FROM actions ORDER BY id DESC LIMIT 200")]
     return {"rows": rows}
 
-def save_action(r, body):
+def save_action(r, body, staff=STAFF):
     """Validate and save one contact. Returns (code, body)."""
     status = str(body.get("status") or "open")
     reason = str(body.get("reason") or "").strip()[:80]
@@ -196,10 +198,10 @@ def save_action(r, body):
                          ON CONFLICT(masked_id) DO UPDATE SET status=excluded.status, reason=excluded.reason,
                          note=excluded.note, follow_up_date=excluded.follow_up_date,
                          updated_at=excluded.updated_at, staff=excluded.staff""",
-                      (r["masked_id"], status, reason, note, fdate or None, now, STAFF))
+                      (r["masked_id"], status, reason, note, fdate or None, now, staff))
         outcome = (reason + (f": {note}" if note else "")) or "Reopened"
         c.execute("INSERT INTO actions (masked_id,type,action,outcome,staff,created_at) VALUES (?,?,?,?,?,?)",
-                  (r["masked_id"], r["type"], ACTION_LABEL[status], outcome, STAFF, now))
+                  (r["masked_id"], r["type"], ACTION_LABEL[status], outcome, staff, now))
     return 200, {"ok": True, "status": status}
 
 def build_eod_html():
@@ -257,6 +259,23 @@ def build_eod_html():
     ]
     return "".join(parts).encode()
 
+def admin_health():
+    """System facts for the IT Administrator. Nothing about customers."""
+    backups = sorted((OUT / "backups").glob("*.db"), key=lambda f: f.stat().st_mtime) if (OUT / "backups").exists() else []
+    try:
+        urllib.request.urlopen(local_ai.OLLAMA + "/api/tags", timeout=0.6)
+        ai = "running"
+    except Exception:
+        ai = "not running"
+    q = OUT / "queue.csv"
+    return {
+        "data_refreshed": time.strftime("%Y-%m-%d %H:%M", time.localtime(q.stat().st_mtime)),
+        "db_size_kb": round(DB.stat().st_size / 1024) if DB.exists() else 0,
+        "last_backup": time.strftime("%Y-%m-%d %H:%M", time.localtime(backups[-1].stat().st_mtime)) if backups else None,
+        "assistant": ai, "assistant_model": LOCAL_MODEL,
+        "session_hours": accounts.SESSION_HOURS, "bound_to": "127.0.0.1 (this laptop only)",
+    }
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
@@ -281,6 +300,31 @@ class H(BaseHTTPRequestHandler):
         with db() as c:
             return accounts.me(c, self.token())
 
+    def ip(self):
+        return self.client_address[0] if self.client_address else ""
+
+    def log(self, actor, action, target="", detail=""):
+        with db() as c:
+            accounts.audit(c, actor, action, target, detail, self.ip())
+
+    def require(self, roles):
+        """The gate on every data and admin route. Returns the user, or sends 401/403 and returns None."""
+        me = self.who()
+        if not me:
+            self.send(401, {"error": "Please sign in"})
+            return None
+        if me["role"] not in roles:
+            self.log(me["username"], "denied", urlparse(self.path).path)
+            self.send(403, {"error": "Your role does not have access to this"})
+            return None
+        return me
+
+    def redirect(self, where):
+        self.send(302, b"", "text/plain", headers=[("Location", where)])
+
+    def home_for(self, me):
+        return "/" if not me else ("/admin" if me["role"] in ADMIN_ROLES else "/app")
+
     def session_cookie(self, token):
         return (f"c404_session={token}; Path=/; HttpOnly; SameSite=Strict; "
                 f"Max-Age={accounts.SESSION_HOURS * 3600}")
@@ -291,8 +335,14 @@ class H(BaseHTTPRequestHandler):
             if p in ("/", "/index.html"):
                 return self.send(200, (HERE / "index.html").read_bytes(), "text/html")
             if p in ("/admin", "/admin.html"):
+                me = self.who()
+                if not me or me["role"] not in ADMIN_ROLES:
+                    return self.redirect(self.home_for(me))
                 return self.send(200, (HERE / "admin.html").read_bytes(), "text/html")
             if p in ("/app", "/app.html"):
+                me = self.who()
+                if not me or me["role"] not in DATA_ROLES:
+                    return self.redirect(self.home_for(me))
                 return self.send(200, (HERE / "app.html").read_bytes(), "text/html")
             if p.startswith("/assets/"):
                 f = (HERE / "assets" / p[len("/assets/"):]).resolve()
@@ -305,6 +355,7 @@ class H(BaseHTTPRequestHandler):
                     return self.send(200, f.read_bytes(), CONTENT_TYPES.get(f.suffix[1:], "application/octet-stream"))
                 return self.send(404, {"error": "not found"})
             if p.startswith("/charts/"):
+                if not self.require(DATA_ROLES): return
                 name = p.rsplit("/", 1)[-1]
                 f = OUT / "charts" / name
                 if re.fullmatch(r"[0-9a-f]{8}_(timeline|contrib)\.svg", name) and f.exists():
@@ -314,12 +365,32 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/auth/status":
                 with db() as c:
                     return self.send(200, {"first_run": accounts.is_first_run(c)})
-            if p == "/api/admin/users":
-                me = self.who()
-                if not me or me["role"] != "it_admin":
-                    return self.send(403, {"error": "Sign in as the IT Administrator to see this"})
-                with db() as c:
-                    return self.send(200, {"users": accounts.list_users(c, qs.get("status", ["pending"])[0])})
+            # ---- IT Administrator only: accounts, audit, system health. No customer data here. ----
+            if p.startswith("/api/admin/"):
+                me = self.require(ADMIN_ROLES)
+                if not me: return
+                if p == "/api/admin/users":
+                    with db() as c:
+                        return self.send(200, {"users": accounts.list_users(c, qs.get("status", ["pending"])[0])})
+                if p == "/api/admin/overview":
+                    with db() as c:
+                        return self.send(200, {**accounts.overview(c), "health": admin_health(),
+                                               "recent": accounts.list_audit(c, limit=10)})
+                if p == "/api/admin/audit":
+                    f = lambda k: qs.get(k, [""])[0]
+                    with db() as c:
+                        rows = accounts.list_audit(c, f("action"), f("q").strip(), f("limit") or 200)
+                    if f("format") == "csv":
+                        self.log(me["username"], "audit_export", "", f"{len(rows)} rows")
+                        buf = io.StringIO(); w = csv.writer(buf)
+                        w.writerow(["id", "time", "who", "action", "target", "detail", "ip"])
+                        w.writerows([r["id"], r["at"], r["actor"], r["label"], r["target"], r["detail"], r["ip"]] for r in rows)
+                        return self.send(200, buf.getvalue().encode(), "text/csv",
+                                         headers=[("Content-Disposition", f'attachment; filename="churn404-audit-{TODAY()}.csv"')])
+                    return self.send(200, {"rows": rows, "actions": accounts.AUDIT_ACTIONS})
+                return self.send(404, {"error": "not found"})
+            # ---- everything below is customer data: Relationship Managers and Marketing only ----
+            if p.startswith("/api/") and not self.require(DATA_ROLES): return
             if p == "/api/report/eod": return self.send(200, build_eod_html(), "text/html")
             if p == "/api/queue": return self.send(200, api_queue(qs))
             if p == "/api/customers": return self.send(200, api_customers(qs))
@@ -354,39 +425,59 @@ class H(BaseHTTPRequestHandler):
                                                             body.get("requested_branch"))
                 except accounts.AccountError as e:
                     return self.send(400, {"error": str(e)})
+                uname = str(body.get("username") or "").strip().lower()
                 if token:   # first account ever: the IT Administrator, signed in straight away
+                    self.log(uname, "setup", uname, "First account on this laptop")
                     return self.send(200, {"ok": True, "message": note, "user": user},
                                      headers=[("Set-Cookie", self.session_cookie(token))])
+                self.log(uname, "signup", uname,
+                         f"Asked for {accounts.ROLES.get(body.get('requested_role'), '-')} ({body.get('requested_branch')})")
                 return self.send(200, {"ok": True, "message": note})
             if self.path == "/api/auth/login":
+                uname = str(body.get("username") or "").strip().lower()[:40]
                 try:
                     with db() as c:
                         token, user = accounts.login(c, body.get("username"), body.get("password"))
                 except accounts.AccountError as e:
+                    self.log(uname, "login_failed", uname, str(e))
                     return self.send(401, {"error": str(e)})
+                self.log(user["username"], "login", "", user["role_label"])
                 return self.send(200, {"ok": True, "user": user},
                                  headers=[("Set-Cookie", self.session_cookie(token))])
             if self.path == "/api/auth/logout":
+                me = self.who()
                 with db() as c:
                     accounts.logout(c, self.token())
+                if me:
+                    self.log(me["username"], "logout")
                 return self.send(200, {"ok": True},
                                  headers=[("Set-Cookie", "c404_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0")])
-            if self.path == "/api/admin/decide":
-                me = self.who()
-                if not me or me["role"] != "it_admin":
-                    return self.send(403, {"error": "Sign in as the IT Administrator to do this"})
+            if self.path.startswith("/api/admin/"):
+                me = self.require(ADMIN_ROLES)
+                if not me: return
                 try:
                     with db() as c:
-                        accounts.decide(c, me, int(body.get("user_id", 0)), body.get("status"),
-                                        body.get("role"), body.get("branch"))
+                        if self.path == "/api/admin/decide":
+                            target, action, detail = accounts.decide(c, me, int(body.get("user_id", 0)), body.get("status"),
+                                                                     body.get("role"), body.get("branch"))
+                        elif self.path == "/api/admin/access":
+                            action, detail = str(body.get("do") or ""), ""
+                            target = accounts.set_access(c, me, int(body.get("user_id", 0)), action)
+                        else:
+                            return self.send(404, {"error": "not found"})
+                        if action:
+                            accounts.audit(c, me["username"], action, target, detail, self.ip())
                 except accounts.AccountError as e:
                     return self.send(400, {"error": str(e)})
                 return self.send(200, {"ok": True})
+            # ---- everything below is customer data: Relationship Managers and Marketing only ----
+            me = self.require(DATA_ROLES)
+            if not me: return
             if self.path == "/api/action":
                 r = BY_ID.get(body.get("masked_id"))
                 if not r or r["type"] == "leave":
                     return self.send(400, {"error": "unknown customer or no contact needed"})
-                code, res = save_action(r, body)
+                code, res = save_action(r, body, me["name"])
                 return self.send(code, res)
             if self.path == "/api/agent":
                 try:
@@ -398,7 +489,7 @@ class H(BaseHTTPRequestHandler):
                 r = BY_ID.get(body.get("masked_id"))
                 if not r or r["type"] == "leave":
                     return self.send(400, {"error": "unknown customer or no contact needed"})
-                name = str(body.get("assignee") or STAFF)[:60]
+                name = str(body.get("assignee") or me["name"])[:60]
                 with db() as c:
                     c.execute("INSERT INTO assignments (masked_id,assignee,updated_at) VALUES (?,?,?) "
                               "ON CONFLICT(masked_id) DO UPDATE SET assignee=excluded.assignee, updated_at=excluded.updated_at",
@@ -408,6 +499,8 @@ class H(BaseHTTPRequestHandler):
                 n = int(body.get("daily_limit", LIMIT))
                 if not 5 <= n <= 200:
                     return self.send(400, {"error": "daily_limit must be 5 to 200"})
+                if n != LIMIT:
+                    self.log(me["username"], "settings", "daily_limit", f"{LIMIT} -> {n}")
                 LIMIT = n
                 RUNTIME.write_text(json.dumps({"daily_limit": LIMIT}))
                 return self.send(200, {"daily_limit": LIMIT})
