@@ -265,10 +265,12 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path); qs = parse_qs(u.query); p = u.path
         try:
-            if p in ("/", "/landing.html"):
-                return self.send(200, (HERE / "landing.html").read_bytes(), "text/html")
-            if p in ("/app", "/index.html"):
+            if p in ("/", "/index.html"):
                 return self.send(200, (HERE / "index.html").read_bytes(), "text/html")
+            if p in ("/index.html",):
+                return self.send(200, (HERE / "index.html").read_bytes(), "text/html")
+            if p in ("/app", "/app.html"):
+                return self.send(200, (HERE / "app.html").read_bytes(), "text/html")
             if p.startswith("/static/"):
                 f = HERE / "static" / p.rsplit("/", 1)[-1]
                 if f.is_file():

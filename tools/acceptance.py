@@ -168,7 +168,7 @@ def c_scripts():
 
 
 def c_assign_resolve():
-    html = (HERE / "index.html").read_text().lower()
+    html = (HERE / "app.html").read_text().lower()
     server = (HERE / "server.py").read_text()
     ok = "assign" in html and "resolve" in html and '"/api/assign"' in server
     return ("PASS" if ok else "FAIL"), "assign and resolve buttons " + ("found" if ok else "not built")

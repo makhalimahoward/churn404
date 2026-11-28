@@ -32,7 +32,7 @@ def read(name):
     p = ROOT / name
     return p.read_text(errors="ignore") if p.exists() else ""
 
-HTML = read("index.html")
+HTML = read("app.html")
 SERVER = read("server.py")
 PIPE = read("pipeline.py")
 AI = read("local_ai.py") + read("agent_tools.py")

@@ -27,7 +27,7 @@ for pkg, name, fam, weights in (("@fontsource/varela-round", "varela-round", "Va
                 f'src:url("/static/{f}") format("woff2")}}\n')
 (ST / "fonts.css").write_text(css)
 
-h = HERE / "index.html"; s = h.read_text()
+h = HERE / "app.html"; s = h.read_text()
 s = re.sub(r'\s*<link[^>]+fonts\.(googleapis|gstatic)\.com[^>]*>', "", s)
 s = re.sub(r'<link[^>]+fonts\.googleapis\.com/css2[^>]*>\s*', "", s)
 s = re.sub(r'<link[^>]+cdn\.jsdelivr\.net[^>]*>', '<link href="/static/fonts.css" rel="stylesheet">\n    '
