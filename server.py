@@ -281,6 +281,10 @@ class H(BaseHTTPRequestHandler):
         with db() as c:
             return accounts.me(c, self.token())
 
+    def session_cookie(self, token):
+        return (f"c404_session={token}; Path=/; HttpOnly; SameSite=Strict; "
+                f"Max-Age={accounts.SESSION_HOURS * 3600}")
+
     def do_GET(self):
         u = urlparse(self.path); qs = parse_qs(u.query); p = u.path
         try:
@@ -307,6 +311,9 @@ class H(BaseHTTPRequestHandler):
                     return self.send(200, f.read_bytes(), "image/svg+xml")
                 return self.send(404, {"error": "not found"})
             if p == "/api/auth/me": return self.send(200, {"user": self.who()})
+            if p == "/api/auth/status":
+                with db() as c:
+                    return self.send(200, {"first_run": accounts.is_first_run(c)})
             if p == "/api/admin/users":
                 me = self.who()
                 if not me or me["role"] != "it_admin":
@@ -342,20 +349,23 @@ class H(BaseHTTPRequestHandler):
             if self.path == "/api/auth/signup":
                 try:
                     with db() as c:
-                        note = accounts.signup(c, body.get("name"), body.get("email"), body.get("password"),
-                                               body.get("requested_role"), body.get("requested_branch"))
+                        note, token, user = accounts.signup(c, body.get("name"), body.get("username"),
+                                                            body.get("password"), body.get("requested_role"),
+                                                            body.get("requested_branch"))
                 except accounts.AccountError as e:
                     return self.send(400, {"error": str(e)})
+                if token:   # first account ever: the IT Administrator, signed in straight away
+                    return self.send(200, {"ok": True, "message": note, "user": user},
+                                     headers=[("Set-Cookie", self.session_cookie(token))])
                 return self.send(200, {"ok": True, "message": note})
             if self.path == "/api/auth/login":
                 try:
                     with db() as c:
-                        token, user = accounts.login(c, body.get("email"), body.get("password"))
+                        token, user = accounts.login(c, body.get("username"), body.get("password"))
                 except accounts.AccountError as e:
                     return self.send(401, {"error": str(e)})
-                cookie = (f"c404_session={token}; Path=/; HttpOnly; SameSite=Strict; "
-                          f"Max-Age={accounts.SESSION_HOURS * 3600}")
-                return self.send(200, {"ok": True, "user": user}, headers=[("Set-Cookie", cookie)])
+                return self.send(200, {"ok": True, "user": user},
+                                 headers=[("Set-Cookie", self.session_cookie(token))])
             if self.path == "/api/auth/logout":
                 with db() as c:
                     accounts.logout(c, self.token())

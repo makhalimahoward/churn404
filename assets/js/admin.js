@@ -28,7 +28,7 @@
          <button class="btn btn-ghost" data-do="rejected">Reject</button>`
       : `<button class="btn btn-gold" data-do="approved">Save</button>`;
     return `<article class="row" data-id="${u.id}">
-      <div><b>${esc(u.name)}</b><small>${esc(u.email)}</small><small>${meta}</small></div>
+      <div><b>${esc(u.name)}</b><small>@${esc(u.username)}</small><small>${meta}</small></div>
       <div class="controls">
         ${select("role", ROLES, role)}
         ${select("branch", BRANCHES.map((b) => [b, b]), branch, role !== "rm")}

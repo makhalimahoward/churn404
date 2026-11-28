@@ -111,9 +111,9 @@
 
       <form class="form-login" id="loginForm">
         <h2 class="modal-title" id="loginTitle">Log in</h2>
-        <p class="modal-sub">Use the email and password your IT Administrator set up.</p>
-        <label>Work email
-          <input type="email" id="loginEmail" required autocomplete="email">
+        <p class="modal-sub">Use the username and password you registered with.</p>
+        <label>Username
+          <input type="text" id="loginUsername" required autocomplete="username" autocapitalize="none" spellcheck="false">
         </label>
         <label>Password
           <input type="password" id="loginPassword" required autocomplete="current-password">
@@ -123,18 +123,18 @@
       </form>
 
       <form class="form-signup" id="signupForm">
-        <h2 class="modal-title">Request access</h2>
-        <p class="modal-sub">Your IT Administrator approves every request and sets your role.</p>
+        <h2 class="modal-title" id="signupTitle">Request access</h2>
+        <p class="modal-sub" id="signupSub">Your IT Administrator approves every request and sets your role.</p>
         <label>Full name
           <input type="text" id="signupName" required autocomplete="name">
         </label>
-        <label>Work email
-          <input type="email" id="signupEmail" required autocomplete="email">
+        <label>Username
+          <input type="text" id="signupUsername" required minlength="3" maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false">
         </label>
         <label>Password (8 or more characters)
           <input type="password" id="signupPassword" required minlength="8" autocomplete="new-password">
         </label>
-        <div class="pair">
+        <div class="pair" id="signupExtras">
           <label>I am a
             <select id="signupRole">
               <option value="rm">Account Relationship Manager</option>
@@ -145,7 +145,7 @@
             <select id="signupBranch"><option>Bulawayo Main</option><option>Harare Main</option><option>Borrowdale</option><option>Gweru</option><option>Mutare</option><option>Samora Machel</option></select>
           </label>
         </div>
-        <button class="btn btn-amber submit" type="submit">Send request</button>
+        <button class="btn btn-amber submit" id="signupBtn" type="submit">Send request</button>
         <p class="auth-msg" id="authMsgSignup" role="status"></p>
       </form>
 
@@ -155,9 +155,9 @@
           <p>Request access and your IT Administrator will set you up.</p>
           <button class="side-btn" type="button" data-mode="signup">Request access <i class="ri-arrow-right-line"></i></button>
         </div>
-        <div class="side-content side-signup">
+        <div class="side-content side-signup" id="sideSignup">
           <h3>Have an account?</h3>
-          <p>Log in with the email and password you chose.</p>
+          <p>Log in with the username and password you chose.</p>
           <button class="side-btn" type="button" data-mode="login">Log in <i class="ri-arrow-right-line"></i></button>
         </div>
       </aside>

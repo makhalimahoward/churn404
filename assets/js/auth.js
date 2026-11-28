@@ -12,11 +12,26 @@
     box.textContent = text;
     box.classList.toggle("error", isError);
   };
+  let firstRun = false;   // true until the first account exists
   const setMode = (mode) => modal.classList.toggle("signup", mode === "signup");
   const open = (mode) => {
-    setMode(mode);
+    setMode(firstRun ? "signup" : mode);
     auth.classList.add("open");
   };
+
+  // First run: nobody has an account yet, so the form creates the IT Administrator
+  fetch("/api/auth/status").then((r) => r.json()).then((s) => {
+    if (!s.first_run) return;
+    firstRun = true;
+    document.getElementById("signupTitle").textContent = "Set up Churn404";
+    document.getElementById("signupSub").textContent = "Create the IT Administrator account. You will approve everyone else.";
+    document.getElementById("signupBtn").textContent = "Create administrator account";
+    document.getElementById("signupExtras").style.display = "none";
+    document.querySelector("#sideSignup h3").textContent = "First time here";
+    document.querySelector("#sideSignup p").textContent = "The first account becomes the IT Administrator.";
+    document.querySelector("#sideSignup .side-btn").style.display = "none";
+    document.querySelectorAll('[data-open="signup"]').forEach((b) => (b.textContent = "Set up Churn404"));
+  }).catch(() => {});
   const close = () => auth.classList.remove("open");
 
   async function post(url, data) {
@@ -42,7 +57,7 @@
     e.preventDefault();
     say(msgLogin, "Logging in…");
     const { ok, body } = await post("/api/auth/login", {
-      email: document.getElementById("loginEmail").value,
+      username: document.getElementById("loginUsername").value,
       password: document.getElementById("loginPassword").value,
     });
     if (!ok) return say(msgLogin, body.error || "Something went wrong", true);
@@ -55,12 +70,13 @@
     say(msgSignup, "Sending your request…");
     const { ok, body } = await post("/api/auth/signup", {
       name: document.getElementById("signupName").value,
-      email: document.getElementById("signupEmail").value,
+      username: document.getElementById("signupUsername").value,
       password: document.getElementById("signupPassword").value,
       requested_role: document.getElementById("signupRole").value,
       requested_branch: document.getElementById("signupBranch").value,
     });
     if (!ok) return say(msgSignup, body.error || "Something went wrong", true);
+    if (body.user) return window.location.replace("/admin");   // first account: signed in, straight to the dashboard
     signupForm.reset();
     say(msgSignup, body.message);
     // The panel slides back to the login side after a short pause, with a note there
