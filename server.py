@@ -21,6 +21,8 @@ OUT = Path(args.out)
 CFG = json.load(open(HERE / "settings.json"))
 STAFF = CFG.get("staff_name", "Relationship manager")
 TYPES = ["save", "warm", "grow", "leave"]
+CONTENT_TYPES = {"html": "text/html", "css": "text/css", "js": "application/javascript",
+                 "png": "image/png", "svg": "image/svg+xml", "woff2": "font/woff2"}
 
 # ---- case rules ----
 # A case is one customer's open item. Only "resolved" counts toward done.
@@ -267,15 +269,17 @@ class H(BaseHTTPRequestHandler):
         try:
             if p in ("/", "/index.html"):
                 return self.send(200, (HERE / "index.html").read_bytes(), "text/html")
-            if p in ("/index.html",):
-                return self.send(200, (HERE / "index.html").read_bytes(), "text/html")
             if p in ("/app", "/app.html"):
                 return self.send(200, (HERE / "app.html").read_bytes(), "text/html")
-            if p.startswith("/static/"):
-                f = HERE / "static" / p.rsplit("/", 1)[-1]
-                if f.is_file():
-                    ct = {"css": "text/css", "woff2": "font/woff2"}.get(f.suffix[1:], "application/octet-stream")
-                    return self.send(200, f.read_bytes(), ct)
+            if p.startswith("/assets/"):
+                f = (HERE / "assets" / p[len("/assets/"):]).resolve()
+                if f.is_file() and HERE / "assets" in f.parents:
+                    return self.send(200, f.read_bytes(), CONTENT_TYPES.get(f.suffix[1:], "application/octet-stream"))
+                return self.send(404, {"error": "not found"})
+            if p.startswith("/static/"):   # fonts and icons
+                f = (HERE / "static" / p[len("/static/"):]).resolve()
+                if f.is_file() and HERE / "static" in f.parents:
+                    return self.send(200, f.read_bytes(), CONTENT_TYPES.get(f.suffix[1:], "application/octet-stream"))
                 return self.send(404, {"error": "not found"})
             if p.startswith("/charts/"):
                 name = p.rsplit("/", 1)[-1]
@@ -304,6 +308,9 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         global LIMIT
+        origin = self.headers.get("Origin")
+        if origin and origin not in (f"http://127.0.0.1:{args.port}", f"http://localhost:{args.port}"):
+            return self.send(403, {"error": "request from another site refused"})
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             if self.path == "/api/action":
