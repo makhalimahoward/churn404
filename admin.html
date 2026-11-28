@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Churn404 · IT Administrator</title>
+    <link href="/assets/css/fonts.css" rel="stylesheet">
+    <link href="/assets/css/remixicon.css" rel="stylesheet">
+    <link href="/assets/css/neu.css" rel="stylesheet">
+    <link href="/assets/css/admin.css" rel="stylesheet">
+</head>
+
+<body>
+    <header class="contain top">
+        <div class="brand">
+            <img src="/assets/images/logo-two-mark.png" alt="">
+            <b>Churn404</b> <span>IT Administrator</span>
+        </div>
+        <div class="who">
+            <span id="who"></span>
+            <button class="btn btn-ghost" id="logout" type="button">Log out</button>
+        </div>
+    </header>
+
+    <main class="contain">
+        <p class="note" id="note" role="status"></p>
+
+        <section class="panel">
+            <header>
+                <h2>Waiting for approval</h2>
+                <span class="count" id="pendingCount">0</span>
+            </header>
+            <div id="pending"></div>
+        </section>
+
+        <section class="panel">
+            <header>
+                <h2>Team</h2>
+            </header>
+            <div id="team"></div>
+        </section>
+    </main>
+
+    <script src="/assets/js/admin.js" defer></script>
+</body>
+
+</html>

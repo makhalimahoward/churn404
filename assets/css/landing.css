@@ -522,10 +522,28 @@ h1 em {
   transform: rotate(45deg)
 }
 
-.bubble.b1 { top: 22%; right: 62%; }
-.bubble.b2 { top: -4%; left: 50%; animation-delay: 1.2s }
-.bubble.b2::after { left: 22px; right: auto }
-.bubble.b3 { top: 34%; left: 62%; animation-delay: 2.4s }
+.bubble.b1 {
+  top: 22%;
+  right: 62%;
+}
+
+.bubble.b2 {
+  top: -4%;
+  left: 50%;
+  animation-delay: 1.2s
+}
+
+.bubble.b2::after {
+  left: 22px;
+  right: auto
+}
+
+.bubble.b3 {
+  top: 34%;
+  left: 62%;
+  animation-delay: 2.4s
+}
+
 .bubble.b3::after {
   display: block;
   left: -7px;
@@ -539,11 +557,31 @@ h1 em {
   border-bottom: 1px solid rgba(255, 255, 255, .6);
   transform: rotate(45deg)
 }
-.bubble.b1::after { left: auto; right: -7px; bottom: 12px; top: auto; border-left: 0; border-bottom: 0; border-right: 1px solid var(--line); border-top: 1px solid rgba(255, 255, 255, .6); transform: rotate(45deg) }
+
+.bubble.b1::after {
+  left: auto;
+  right: -7px;
+  bottom: 12px;
+  top: auto;
+  border-left: 0;
+  border-bottom: 0;
+  border-right: 1px solid var(--line);
+  border-top: 1px solid rgba(255, 255, 255, .6);
+  transform: rotate(45deg)
+}
 
 @keyframes bubble-in {
-  0%, 100% { opacity: .95; transform: translateY(0) }
-  50%      { opacity: 1;   transform: translateY(-6px) }
+
+  0%,
+  100% {
+    opacity: .95;
+    transform: translateY(0)
+  }
+
+  50% {
+    opacity: 1;
+    transform: translateY(-6px)
+  }
 }
 
 /* ======= 1.1 Glass card ======= */
@@ -582,12 +620,23 @@ h1 em {
 
 /* ======= 2.0 Float animation ======= */
 @keyframes float-glass {
-  0%, 100% { transform: translate(0, -50%) rotate(-3deg) translateY(0) }
-  50%      { transform: translate(0, -50%) rotate(-3deg) translateY(-14px) }
+
+  0%,
+  100% {
+    transform: translate(0, -50%) rotate(-3deg) translateY(0)
+  }
+
+  50% {
+    transform: translate(0, -50%) rotate(-3deg) translateY(-14px)
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .glass-card, .bubble { animation: none }
+
+  .glass-card,
+  .bubble {
+    animation: none
+  }
 }
 
 /* sections */
@@ -774,8 +823,194 @@ dialog p {
     grid-template-columns: 1fr
   }
 }
-  @media (max-width:900px) {
+
+@media (max-width:900px) {
   .person {
     width: min(520px, 90%)
   }
+}
+
+/* Neu buttons keep their 1px glass rim. .btn alone would set a 2px transparent border */
+.btn.neu {
+  border: 1px solid var(--glass-border);
+}
+
+/* How-it-works cards: neu-glass, no blue bottom border */
+.how-card {
+  background: var(--glass-card);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--glass-border);
+  border-bottom: 1px solid var(--glass-border);
+}
+
+/* Roles cards (dark band): remove the amber bottom border, keep the thin rim the other cards use */
+.dark .card {
+  border-bottom: 1px solid rgba(255, 255, 255, .14);
+}
+
+/* Footer: the A mark sits in front of the Churn404 name */
+.foot-name {
+  display: inline-flex;
+  align-items: center;
+  gap: .6rem;
+}
+
+.foot-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: block;
+}
+
+/* Sidebar pill: neu-glass. Same raised shadow as the reference, see-through fill */
+.nav.neu-glass {
+  background: var(--glass-card);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    0 0 .3rem var(--shadow-dark),
+    5px 5px .5rem var(--shadow-light),
+    5px 5px .6rem var(--shadow-dark),
+    inset 1px 1px #fff,
+    inset -1px -1px #fff,
+    inset 4px 4px .2rem #00000010;
+}
+
+/* Footer BancABC lockup: larger */
+.foot-brand img {
+  height: 56px;
+  padding: 8px 14px;
+}
+
+/* Sidebar pill over a dark section (.dark). landing.js adds .on-dark while the pill is over one.
+   A dark glass fill with light labels, so it stays readable on the blue band */
+.nav.neu-glass.on-dark {
+  background: linear-gradient(135deg, #1a3a6e99, #1d156366);
+  border: 1px solid #ffffff26;
+  box-shadow:
+    0 0 .3rem #00000066,
+    5px 5px .5rem #00000059,
+    5px 5px .6rem #00000066,
+    inset 1px 1px #ffffff26,
+    inset -1px -1px #ffffff1a;
+}
+
+.nav.on-dark a,
+.nav.on-dark button {
+  color: #DCE6F5;
+}
+
+.nav.on-dark a:hover,
+.nav.on-dark button:hover {
+  color: var(--amber);
+}
+
+.nav.on-dark .logo {
+  box-shadow: 0 0 0 1px #ffffff59;
+}
+
+/* Footer: plain white, to match the white in the BancABC logo, so the logo blends in */
+footer {
+  background: #ffffff;
+}
+
+.foot {
+  align-items: center;
+}
+
+.foot-logo {
+  height: 80px;
+  width: auto;
+  display: block;
+}
+
+/* Sidebar over the blue band: a lighter shadow, bottom-right included */
+.nav.neu-glass.on-dark {
+  box-shadow:
+    0 0 .3rem #00000030,
+    5px 5px .5rem #0000001f,
+    5px 5px .6rem #00000026,
+    inset 1px 1px #ffffff26,
+    inset -1px -1px #ffffff1a;
+}
+
+/* Footer tagline with the A mark after it */
+.foot-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: .6rem;
+}
+
+/* Request-access dialog: centred on screen (the global * reset zeroes its margin) */
+dialog {
+  margin: auto;
+}
+
+/* Gold: a warm metallic gradient instead of flat yellow */
+.btn-amber {
+  background: linear-gradient(135deg, #F6E27A 0%, #D4AF37 45%, #B8860B 100%);
+  color: #0F2440;
+  box-shadow: 0 8px 20px #b8860b59, inset 0 1px #ffffff80;
+}
+
+.btn-amber:hover {
+  background: linear-gradient(135deg, #FBEC9A 0%, #E0BC4A 45%, #C8961A 100%);
+}
+
+h1 em {
+  background: linear-gradient(135deg, #F6E27A 0%, #D4AF37 50%, #A87A10 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Buttons: same size and same raised shadow for Log in and Request access.
+   These rules come last, so they override the earlier button rules */
+.btn {
+  padding: .85rem 1.5rem;
+  border: 1px solid transparent;
+}
+
+.btn-amber {
+  background: linear-gradient(135deg, #F7E7A1 0%, #E4C35B 50%, #C9A23A 100%);
+  color: #0F2440;
+  box-shadow:
+    0 0 .3rem #0000003a,
+    5px 5px .5rem #ffffffe6,
+    5px 5px .6rem #0000003a,
+    inset 1px 1px #fff,
+    inset -1px -1px #fff;
+}
+
+.btn-amber:hover {
+  background: linear-gradient(135deg, #FBEDB4 0%, #EACB6A 50%, #D4AD45 100%);
+}
+
+/* Request-access popup: frosted, but solid enough to read */
+dialog.glass {
+  background: #ffffffc7;
+  color: #0F2440;
+}
+
+dialog.glass p {
+  color: #2c3d55;
+}
+
+/* Lighter overlay behind the popup, with a soft blur */
+dialog::backdrop {
+  background: #081a3040;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+/* Dark theme: dark frosted panel with light text */
+html[data-theme="dark"] dialog.glass {
+  background: #0f2747d6;
+  color: #EAF0F8;
+}
+
+html[data-theme="dark"] dialog.glass p {
+  color: #C9D6E8;
 }

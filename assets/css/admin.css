@@ -1,0 +1,175 @@
+/* ========== 1.0 Tokens (IT Administrator page) ========== */
+:root {
+  --bg: #F5F7FA;
+  --card: #FFFFFF;
+  --line: #E2E7EF;
+  --ink: #0F2440;
+  --muted: #5B6B82;
+  --navy: #0D3460;
+  --high: #D64545;
+  --gold: linear-gradient(135deg, #F7E7A1 0%, #E4C35B 50%, #C9A23A 100%);
+}
+
+body {
+  margin: 0;
+  font-family: "Varela Round", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+h1, h2, b, .brand {
+  font-family: Manrope, system-ui, sans-serif;
+  font-weight: 800;
+}
+
+/* ========== 2.0 Layout ========== */
+.contain {
+  max-width: 1040px;
+  margin: auto;
+  padding: 1.5rem 2rem 3rem;
+}
+
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem 0 1.5rem;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+}
+
+.brand img {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+
+.brand span {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  color: var(--muted);
+}
+
+/* ========== 3.0 Panels ========== */
+.panel {
+  padding: 1.5rem;
+  margin-bottom: 1.5rem;
+  border-radius: 1.25rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 30px -18px #0d346059;
+}
+
+.panel header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.panel h2 {
+  font-size: 1.3rem;
+}
+
+.count {
+  padding: .2rem .75rem;
+  border-radius: 999px;
+  background: var(--navy);
+  color: #fff;
+  font-size: .85rem;
+}
+
+/* ========== 4.0 Rows ========== */
+.row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 1rem;
+  align-items: center;
+  padding: 1rem 1.1rem;
+  margin-bottom: .7rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+}
+
+.row small {
+  display: block;
+  color: var(--muted);
+  font-size: .85rem;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+select {
+  padding: .55rem .85rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: .9rem;
+}
+
+select:disabled {
+  opacity: .45;
+}
+
+.btn {
+  padding: .6rem 1.1rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform .2s ease;
+}
+
+.btn:hover {
+  transform: translateY(-1px);
+}
+
+.btn-gold {
+  background: var(--gold);
+  color: var(--ink);
+  box-shadow: 0 0 .3rem #0000003a, 5px 5px .5rem #ffffffe6, 5px 5px .6rem #0000003a,
+              inset 1px 1px #fff, inset -1px -1px #fff;
+}
+
+.btn-ghost {
+  background: #fff;
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.empty {
+  color: var(--muted);
+  font-size: .95rem;
+  padding: .5rem 0;
+}
+
+.note {
+  min-height: 1.3em;
+  margin-bottom: .5rem;
+  color: var(--high);
+  font-size: .9rem;
+}
+
+@media (max-width: 700px) {
+  .row { grid-template-columns: 1fr; }
+  .controls { justify-content: flex-start; }
+}

@@ -1,0 +1,289 @@
+/* ========== 1.0 Auth overlay ========== */
+/* Log in and Request access share one frosted overlay */
+.auth {
+  position: fixed;
+  inset: 0;
+  z-index: 1110;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  background: #081a3059;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  opacity: 0;
+  pointer-events: none;
+  overflow-y: auto;
+  transition: opacity .4s ease;
+}
+
+.auth.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* ========== 2.0 Modal: slides down when opened ========== */
+.auth .modal {
+  position: relative;
+  width: min(820px, 100%);
+  height: 700px;
+  overflow: hidden;
+  background: #f5f7fae8;
+  border: 1px solid #ffffff99;
+  border-radius: 1.5rem;
+  box-shadow: 0 0 .3rem #0000003a, 5px 5px .6rem #0000003a,
+              inset 1px 1px #fff, inset -1px -1px #fff;
+  transform: translateY(-120vh);
+  transition: transform .7s cubic-bezier(.2, .8, .2, 1);
+}
+
+.auth.open .modal {
+  transform: translateY(0);
+}
+
+.auth .close {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  z-index: 3;
+  width: 40px;
+  height: 40px;
+  color: var(--ink, #0F2440);
+}
+
+/* ========== 3.0 Forms: two halves, one visible at a time ========== */
+.auth .form-login,
+.auth .form-signup {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: .85rem;
+  padding: 2rem 2.5rem;
+  transition: opacity .5s ease, transform .6s cubic-bezier(.2, .8, .2, 1);
+}
+
+.auth .form-login {
+  left: 0;
+}
+
+.auth .form-signup {
+  left: 50%;
+  opacity: 0;
+  transform: translateX(40px);
+  pointer-events: none;
+}
+
+/* Switching: the login form fades out to the left, then the signup form fades in from the right */
+.auth .modal.signup .form-login {
+  opacity: 0;
+  transform: translateX(-40px);
+  pointer-events: none;
+}
+
+.auth .modal.signup .form-signup {
+  opacity: 1;
+  transform: translateX(0);
+  pointer-events: auto;
+  transition-delay: .25s;
+}
+
+.auth .modal-title {
+  font-family: Manrope, sans-serif;
+  font-size: 1.8rem;
+  font-weight: 800;
+  color: #0F2440;
+  text-align: center;
+}
+
+.auth .modal-sub {
+  font-size: .9rem;
+  color: #4a5a72;
+  text-align: center;
+}
+
+.auth label {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: .35rem;
+  font-size: .8rem;
+  font-weight: 600;
+  color: #4a5a72;
+}
+
+.auth input,
+.auth select {
+  width: 100%;
+  padding: .75rem 1rem;
+  border: 1px solid #d6dee9;
+  border-radius: 14px;
+  background: #fff;
+  color: #0F2440;
+  font: inherit;
+  font-size: .95rem;
+  outline: none;
+}
+
+.auth input:focus,
+.auth select:focus {
+  border-color: #0D3460;
+  box-shadow: 0 0 0 3px #0d346033;
+}
+
+.auth .pair {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .75rem;
+}
+
+.auth .submit {
+  width: 100%;
+  justify-content: center;
+  margin-top: .3rem;
+}
+
+.auth .auth-msg {
+  min-height: 1.2em;
+  font-size: .85rem;
+  text-align: center;
+  color: #0D3460;
+}
+
+.auth .auth-msg.error {
+  color: #D64545;
+}
+
+/* ========== 4.0 Side panel: slides between the halves ========== */
+.auth .modal-side {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 50%;
+  z-index: 2;
+  background: linear-gradient(135deg, #0D3460, #1D1563);
+  color: #fff;
+  transition: left .6s cubic-bezier(.2, .8, .2, 1);
+}
+
+.auth .modal.signup .modal-side {
+  left: 0;
+}
+
+.auth .side-content {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 2.5rem;
+  text-align: center;
+  transition: opacity .4s ease;
+}
+
+.auth .side-content h3 {
+  font-family: Manrope, sans-serif;
+  font-size: 1.7rem;
+  font-weight: 800;
+  background: linear-gradient(135deg, #F7E7A1, #D4AF37);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.auth .side-content p {
+  max-width: 19rem;
+  font-size: .95rem;
+  font-weight: 300;
+  line-height: 1.6;
+  color: #fff;
+}
+
+.auth .side-btn {
+  margin-top: .5rem;
+  padding: .75rem 1.4rem;
+  border-radius: 999px;
+  border: 1px solid #ffffffb3;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .3s ease, color .3s ease;
+}
+
+.auth .side-btn:hover {
+  background: #fff;
+  color: #0D3460;
+}
+
+.auth .side-signup {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.auth .modal.signup .side-login {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.auth .modal.signup .side-signup {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* ========== 5.0 Phones: stacked, no sliding ========== */
+@media (max-width: 860px) {
+  .auth .modal {
+    height: auto;
+  }
+
+  .auth .form-login,
+  .auth .form-signup {
+    position: relative;
+    width: 100%;
+    left: auto;
+    top: auto;
+    bottom: auto;
+    padding: 2.5rem 1.5rem 1.5rem;
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+    display: none;
+  }
+
+  .auth .form-login { display: flex; }
+  .auth .modal.signup .form-login { display: none; }
+  .auth .modal.signup .form-signup { display: flex; }
+
+  .auth .modal-side {
+    position: relative;
+    left: auto;
+    top: auto;
+    bottom: auto;
+    width: 100%;
+    min-height: 200px;
+  }
+
+  .auth .modal.signup .modal-side { left: auto; }
+
+  .auth .side-content {
+    position: relative;
+    inset: auto;
+    padding: 2rem 1.5rem;
+    display: none;
+  }
+
+  .auth .side-login { display: flex; }
+  .auth .side-signup,
+  .auth .modal.signup .side-login { display: none; }
+  .auth .modal.signup .side-signup { display: flex; opacity: 1; }
+
+  .auth .pair { grid-template-columns: 1fr; }
+}

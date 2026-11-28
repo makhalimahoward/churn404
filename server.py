@@ -5,6 +5,7 @@ Run:  python server.py [--out output] [--port 8000]   then open http://127.0.0.1
 Binds to 127.0.0.1 only: nothing leaves this computer. Standard library only.
 """
 import argparse, csv, json, os, re, sqlite3, time
+import accounts
 import agent_tools
 import local_ai
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -82,6 +83,9 @@ with db() as c:
     c.execute("""CREATE TABLE IF NOT EXISTS cases (
         masked_id TEXT PRIMARY KEY, status TEXT NOT NULL, reason TEXT NOT NULL,
         note TEXT NOT NULL DEFAULT '', follow_up_date TEXT, updated_at TEXT NOT NULL, staff TEXT NOT NULL)""")
+
+with db() as c:
+    accounts.init(c)
 
 def cases_map():
     with db() as c:
@@ -256,19 +260,34 @@ def build_eod_html():
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
-    def send(self, code, body, ctype="application/json"):
+    def send(self, code, body, ctype="application/json", headers=()):
         b = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype + ("; charset=utf-8" if "text" in ctype else ""))
         self.send_header("Content-Length", str(len(b)))
         self.send_header("Cache-Control", "no-store")
+        for k, v in headers:
+            self.send_header(k, v)
         self.end_headers(); self.wfile.write(b)
+
+    def token(self):
+        for part in self.headers.get("Cookie", "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "c404_session":
+                return v
+        return ""
+
+    def who(self):
+        with db() as c:
+            return accounts.me(c, self.token())
 
     def do_GET(self):
         u = urlparse(self.path); qs = parse_qs(u.query); p = u.path
         try:
             if p in ("/", "/index.html"):
                 return self.send(200, (HERE / "index.html").read_bytes(), "text/html")
+            if p in ("/admin", "/admin.html"):
+                return self.send(200, (HERE / "admin.html").read_bytes(), "text/html")
             if p in ("/app", "/app.html"):
                 return self.send(200, (HERE / "app.html").read_bytes(), "text/html")
             if p.startswith("/assets/"):
@@ -287,6 +306,13 @@ class H(BaseHTTPRequestHandler):
                 if re.fullmatch(r"[0-9a-f]{8}_(timeline|contrib)\.svg", name) and f.exists():
                     return self.send(200, f.read_bytes(), "image/svg+xml")
                 return self.send(404, {"error": "not found"})
+            if p == "/api/auth/me": return self.send(200, {"user": self.who()})
+            if p == "/api/admin/users":
+                me = self.who()
+                if not me or me["role"] != "it_admin":
+                    return self.send(403, {"error": "Sign in as the IT Administrator to see this"})
+                with db() as c:
+                    return self.send(200, {"users": accounts.list_users(c, qs.get("status", ["pending"])[0])})
             if p == "/api/report/eod": return self.send(200, build_eod_html(), "text/html")
             if p == "/api/queue": return self.send(200, api_queue(qs))
             if p == "/api/customers": return self.send(200, api_customers(qs))
@@ -313,6 +339,39 @@ class H(BaseHTTPRequestHandler):
             return self.send(403, {"error": "request from another site refused"})
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            if self.path == "/api/auth/signup":
+                try:
+                    with db() as c:
+                        note = accounts.signup(c, body.get("name"), body.get("email"), body.get("password"),
+                                               body.get("requested_role"), body.get("requested_branch"))
+                except accounts.AccountError as e:
+                    return self.send(400, {"error": str(e)})
+                return self.send(200, {"ok": True, "message": note})
+            if self.path == "/api/auth/login":
+                try:
+                    with db() as c:
+                        token, user = accounts.login(c, body.get("email"), body.get("password"))
+                except accounts.AccountError as e:
+                    return self.send(401, {"error": str(e)})
+                cookie = (f"c404_session={token}; Path=/; HttpOnly; SameSite=Strict; "
+                          f"Max-Age={accounts.SESSION_HOURS * 3600}")
+                return self.send(200, {"ok": True, "user": user}, headers=[("Set-Cookie", cookie)])
+            if self.path == "/api/auth/logout":
+                with db() as c:
+                    accounts.logout(c, self.token())
+                return self.send(200, {"ok": True},
+                                 headers=[("Set-Cookie", "c404_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0")])
+            if self.path == "/api/admin/decide":
+                me = self.who()
+                if not me or me["role"] != "it_admin":
+                    return self.send(403, {"error": "Sign in as the IT Administrator to do this"})
+                try:
+                    with db() as c:
+                        accounts.decide(c, me, int(body.get("user_id", 0)), body.get("status"),
+                                        body.get("role"), body.get("branch"))
+                except accounts.AccountError as e:
+                    return self.send(400, {"error": str(e)})
+                return self.send(200, {"ok": True})
             if self.path == "/api/action":
                 r = BY_ID.get(body.get("masked_id"))
                 if not r or r["type"] == "leave":

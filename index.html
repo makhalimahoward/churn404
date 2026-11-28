@@ -7,17 +7,19 @@
   <title>Churn404 · BancABC</title>
   <link href="/assets/css/fonts.css" rel="stylesheet">
   <link href="/assets/css/remixicon.css" rel="stylesheet">
-    <link href="/assets/css/landing.css" rel="stylesheet">
+    <link href="/assets/css/neu.css" rel="stylesheet">
+  <link href="/assets/css/landing.css" rel="stylesheet">
+  <link href="/assets/css/auth.css" rel="stylesheet">
 </head>
 
 <body>
 
-  <nav class="nav" aria-label="Main">
+  <nav class="nav neu-glass" aria-label="Main">
     <div class="logo" title="BancABC"><img src="/assets/images/logo-two-mark.png" alt="BancABC"></div>
     <a href="#top"><i class="ri-home-5-line"></i>Home</a>
     <a href="#how"><i class="ri-route-line"></i>How</a>
     <a href="#roles"><i class="ri-team-line"></i>Roles</a>
-    <a href="/app"><i class="ri-login-circle-line"></i>Log in</a>
+    <button type="button" data-open="login"><i class="ri-login-circle-line"></i>Log in</button>
     <button id="theme" type="button" aria-label="Toggle dark mode"><i class="ri-moon-line"></i>Theme</button>
   </nav>
 
@@ -30,8 +32,8 @@
           <p class="lead">Churn404 spots customers going silent, puts a number on what they're worth,
             and tells every relationship manager who to call today and what to say.</p>
           <div class="cta">
-            <a class="btn btn-amber" href="/app">Log in <i class="ri-arrow-right-line"></i></a>
-            <button class="btn btn-ghost" type="button" id="req">Request access</button>
+            <button class="btn btn-ghost neu neu-pill neu-glass" type="button" data-open="login">Log in <i class="ri-arrow-right-line"></i></button>
+            <button class="btn btn-amber" type="button" data-open="signup">Request access</button>
           </div>
           <div class="trust">
             <span><i class="ri-shield-check-fill"></i>Runs on bank premises</span>
@@ -56,15 +58,15 @@
         <p class="eyebrow">How it works</p>
         <h2>From silent account to saved customer in three steps.</h2>
         <div class="cards">
-          <div class="card"><span class="num">01</span><i class="ri-alarm-warning-line"></i>
+          <div class="card how-card neu neu-card neu-glass"><span class="num">01</span><i class="ri-alarm-warning-line"></i>
             <h3>Detect</h3>
             <p>Flags customers who go quiet for 30, 60 or 90 days, measured against their own usual rhythm.</p>
           </div>
-          <div class="card"><span class="num">02</span><i class="ri-scales-3-line"></i>
+          <div class="card how-card neu neu-card neu-glass"><span class="num">02</span><i class="ri-scales-3-line"></i>
             <h3>Decide</h3>
             <p>Weighs churn risk against revenue: call personally, send a text, offer one product, or leave alone.</p>
           </div>
-          <div class="card"><span class="num">03</span><i class="ri-phone-line"></i>
+          <div class="card how-card neu neu-card neu-glass"><span class="num">03</span><i class="ri-phone-line"></i>
             <h3>Act</h3>
             <p>Gives the relationship manager a ready call script, logs the outcome, and rolls it up into reports.</p>
           </div>
@@ -95,18 +97,74 @@
 
     <footer>
       <div class="contain foot">
-        <span><b>Churn404</b> · Team Churn404, NUST</span>
-        <span class="foot-brand"><img src="/assets/images/logo-one.png" alt="BancABC, part of Atlas Mara"> Fresh Thinking. Smart Banking.</span>
+        <span class="foot-name"><img class="foot-mark" src="/assets/images/logo-two.png" alt=""><b>Churn404</b> · Team Churn404, NUST</span>
+        <span class="foot-tag">Fresh Thinking. Smart Banking.<img class="foot-logo" src="/assets/images/logo-one.png" alt="BancABC, part of Atlas Mara"></span>
       </div>
     </footer>
   </main>
 
-  <dialog id="reqDlg">
-    <h3>Request access</h3>
-    <p>Accounts are created by your IT Administrator, who assigns your role and branch. Contact them to get set up.</p>
-    <form method="dialog"><button class="btn btn-amber">Got it</button></form>
-  </dialog>
+  
+  <!-- Log in and Request access: one sliding modal -->
+  <div class="auth" id="auth">
+    <div class="modal glass" id="modal" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+      <button class="close neu neu-circle" id="closeAuth" type="button" aria-label="Close"><i class="ri-close-line"></i></button>
 
+      <form class="form-login" id="loginForm">
+        <h2 class="modal-title" id="loginTitle">Log in</h2>
+        <p class="modal-sub">Use the email and password your IT Administrator set up.</p>
+        <label>Work email
+          <input type="email" id="loginEmail" required autocomplete="email">
+        </label>
+        <label>Password
+          <input type="password" id="loginPassword" required autocomplete="current-password">
+        </label>
+        <button class="btn btn-amber submit" type="submit">Log in</button>
+        <p class="auth-msg" id="authMsgLogin" role="status"></p>
+      </form>
+
+      <form class="form-signup" id="signupForm">
+        <h2 class="modal-title">Request access</h2>
+        <p class="modal-sub">Your IT Administrator approves every request and sets your role.</p>
+        <label>Full name
+          <input type="text" id="signupName" required autocomplete="name">
+        </label>
+        <label>Work email
+          <input type="email" id="signupEmail" required autocomplete="email">
+        </label>
+        <label>Password (8 or more characters)
+          <input type="password" id="signupPassword" required minlength="8" autocomplete="new-password">
+        </label>
+        <div class="pair">
+          <label>I am a
+            <select id="signupRole">
+              <option value="rm">Account Relationship Manager</option>
+              <option value="marketing">Marketing Head of Department</option>
+            </select>
+          </label>
+          <label>Branch
+            <select id="signupBranch"><option>Bulawayo Main</option><option>Harare Main</option><option>Borrowdale</option><option>Gweru</option><option>Mutare</option><option>Samora Machel</option></select>
+          </label>
+        </div>
+        <button class="btn btn-amber submit" type="submit">Send request</button>
+        <p class="auth-msg" id="authMsgSignup" role="status"></p>
+      </form>
+
+      <aside class="modal-side">
+        <div class="side-content side-login">
+          <h3>New here?</h3>
+          <p>Request access and your IT Administrator will set you up.</p>
+          <button class="side-btn" type="button" data-mode="signup">Request access <i class="ri-arrow-right-line"></i></button>
+        </div>
+        <div class="side-content side-signup">
+          <h3>Have an account?</h3>
+          <p>Log in with the email and password you chose.</p>
+          <button class="side-btn" type="button" data-mode="login">Log in <i class="ri-arrow-right-line"></i></button>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script src="/assets/js/auth.js"></script>
   <script src="/assets/js/landing.js"></script>
 </body>
 

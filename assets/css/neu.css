@@ -1,0 +1,93 @@
+/* ======= 1.0 Neu-glass tokens ======= */
+/* Shared by every page. Neumorphism (raised shadows) plus glassmorphism (see-through fill).
+   Values copied from the reference stylesheet (.one, .two ... circles). Pages must define --bg. */
+:root {
+  --shadow-light: #ffffffe6;
+  --shadow-dark: #0000003a;
+  --shadow-icon: #0000005a;
+  --glass-border: #ffffff99;
+  --glass-card: linear-gradient(135deg, #ffffff8c, #ffffff26);
+}
+
+html[data-theme="dark"] {
+  --shadow-light: #3c64a040;
+  --shadow-dark: #00000088;
+  --shadow-icon: #00000099;
+  --glass-border: #ffffff14;
+  --glass-card: linear-gradient(135deg, #ffffff1f, #ffffff08);
+}
+
+/* ======= 2.0 Neu base ======= */
+/* Raised surface: the shadow pattern from the reference (.one, .two ...).
+   Add a shape class (neu-pill, neu-circle, neu-card) and optionally neu-glass */
+.neu {
+  position: relative;
+  background: var(--bg);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    0 0 .3rem var(--shadow-dark),
+    5px 5px .5rem var(--shadow-light),
+    5px 5px .6rem var(--shadow-dark),
+    inset 1px 1px #fff,
+    inset -1px -1px #fff,
+    inset 4px 4px .2rem #00000010;
+  transition: transform .3s ease, box-shadow .3s ease, color .2s ease;
+}
+
+.neu:hover {
+  transform: translateY(-2px);
+}
+
+.neu:active {
+  transform: translateY(1px);
+}
+
+/* ======= 2.1 Shapes ======= */
+.neu-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  padding: .85rem 1.5rem;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.neu-circle {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+
+.neu-card {
+  border-radius: 1.5rem;
+}
+
+/* ======= 2.2 Glass fill ======= */
+/* Keeps the neu shadows, replaces the solid fill with see-through glass */
+.neu-glass {
+  background: var(--glass-card);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+/* ======= 2.3 Floating icon ======= */
+.neu-icon i {
+  filter: drop-shadow(3px 3px 3px var(--shadow-icon));
+}
+
+/* ======= 3.0 Simple glass ======= */
+/* Frosted panel: blurred see-through fill and a thin light rim. Any page can use it */
+.glass {
+  background: #ffffff59;
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid #ffffff99;
+  box-shadow: 0 18px 40px -18px #0d34605a;
+}
+
+html[data-theme="dark"] .glass {
+  background: #0f274738;
+  border-color: #ffffff1f;
+  box-shadow: 0 18px 40px -18px #00000099;
+}
