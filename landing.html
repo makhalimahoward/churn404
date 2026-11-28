@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Churn404 · BancABC</title>
+<link href="/static/fonts.css" rel="stylesheet">
+<link href="/static/remixicon.css" rel="stylesheet">
+<style>
+/* 60 / 30 / 10 — light surfaces / A360 navy / A360 amber */
+:root{
+  --bg:#F5F7FA; --card:#FFFFFF; --line:#E2E7EF; --ink:#0F2440; --muted:#5B6B82;
+  --navy:#0D3460; --navy-deep:#02346A; --navy-tint:#E7EEF6; --indigo:#1D1563;
+  --amber:#FFA500; --amber-hover:#E69500;
+  --high:#D64545; --med:#E9733A; --low:#1F9D6B;
+  --shadow:0 18px 40px -18px rgba(13,52,96,.35);
+}
+:root[data-theme="dark"]{
+  --bg:#081A30; --card:#0F2747; --line:#1E3A60; --ink:#EAF0F8; --muted:#9AAAC2;
+  --navy-tint:#143A66; --shadow:0 18px 40px -18px rgba(0,0,0,.6);
+}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth}
+html,body{overflow-x:hidden}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 "Varela Round",system-ui,sans-serif}
+h1,h2,h3,.brand{font-family:Manrope,system-ui,sans-serif;font-weight:800;letter-spacing:-.03em}
+a{color:inherit;text-decoration:none}
+
+/* floating pill nav */
+.nav{position:fixed;left:24px;top:50%;transform:translateY(-50%);z-index:10;display:flex;flex-direction:column;align-items:center;gap:6px;
+  padding:18px 10px;background:var(--card);border:1px solid var(--line);border-radius:999px;box-shadow:var(--shadow)}
+.nav .logo{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:var(--navy);color:var(--amber);font-size:22px;margin-bottom:8px}
+.nav a,.nav button{display:flex;flex-direction:column;align-items:center;gap:2px;width:64px;padding:8px 0;border:0;border-radius:18px;background:none;
+  color:var(--muted);font:12px "Varela Round",sans-serif;cursor:pointer}
+.nav a i,.nav button i{font-size:20px}
+.nav a:hover,.nav button:hover{background:var(--navy-tint);color:var(--ink)}
+
+/* hero */
+.hero{min-height:100vh;display:grid;grid-template-columns:1.05fr 1fr;align-items:center;gap:40px;padding:60px 6vw 60px 150px;position:relative}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--navy);font-size:14px}
+:root[data-theme="dark"] .chip{color:var(--amber)}
+.chip i{color:var(--amber)}
+h1{font-size:clamp(40px,5.4vw,76px);line-height:1.02;margin:22px 0}
+h1 span{color:var(--navy)} :root[data-theme="dark"] h1 span{color:#7FA8D9}
+h1 em{font-style:normal;color:var(--amber)}
+.lead{color:var(--muted);font-size:18px;max-width:34em}
+.cta{display:flex;flex-wrap:wrap;gap:14px;margin-top:34px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:14px 28px;border-radius:999px;font:600 16px Manrope,sans-serif;border:2px solid transparent;cursor:pointer;transition:.15s}
+.btn-amber{background:var(--amber);color:var(--navy)}
+.btn-amber:hover{background:var(--amber-hover);transform:translateY(-1px)}
+.btn-ghost{background:var(--card);color:var(--ink);border-color:var(--line)}
+.btn-ghost:hover{border-color:var(--navy)}
+.trust{display:flex;flex-wrap:wrap;gap:22px;margin-top:34px;color:var(--muted);font-size:14px}
+.trust i{color:var(--low);margin-right:6px}
+
+/* A360-style art: navy ribbon, amber circles, product mockup */
+.art{position:relative;height:560px}
+.art svg.ribbon{position:absolute;inset:0;width:100%;height:100%}
+.dot{position:absolute;border-radius:50%;background:var(--amber)}
+.mock{position:absolute;left:8%;right:4%;top:18%;background:var(--card);border-radius:22px;box-shadow:0 40px 80px -30px rgba(2,52,106,.55);
+  overflow:hidden;transform:rotate(-3deg);border:1px solid var(--line)}
+.mock-top{background:var(--navy);color:#fff;padding:16px 20px;display:flex;justify-content:space-between;align-items:center}
+.mock-top b{font:800 17px Manrope,sans-serif}
+.mock-top small{opacity:.75;font-size:12px}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:16px}
+.tile{border:1px solid var(--line);border-bottom:4px solid var(--navy);border-radius:12px;padding:10px}
+.tile b{display:block;font:800 20px Manrope,sans-serif}
+.tile small{color:var(--muted);font-size:11px}
+.tile.save{border-bottom-color:var(--high)} .tile.warm{border-bottom-color:var(--med)} .tile.grow{border-bottom-color:var(--low)}
+.row{display:flex;align-items:center;gap:12px;margin:0 16px;padding:12px 0;border-top:1px solid var(--line);font-size:13px}
+.row .av{width:32px;height:32px;border-radius:50%;background:var(--navy-tint);display:grid;place-items:center;color:var(--navy);font-weight:700}
+:root[data-theme="dark"] .row .av{color:#CFE0F5}
+.row .grow-1{flex:1} .row small{display:block;color:var(--muted);font-size:11px}
+.pill{padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700}
+.pill.save{background:#FBE5E5;color:var(--high)} .pill.warm{background:#FCEBDD;color:var(--med)}
+.row .call{background:var(--amber);color:var(--navy);border-radius:999px;padding:5px 12px;font-size:11px;font-weight:700}
+.mock .last{padding-bottom:16px}
+
+/* sections */
+section.band{padding:90px 6vw 90px 150px}
+.eyebrow{color:var(--amber);font:600 14px Manrope,sans-serif;text-transform:uppercase;letter-spacing:.12em}
+h2{font-size:clamp(30px,3.4vw,46px);line-height:1.15;margin:8px 0 40px;max-width:18em}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.card{background:var(--card);border:1px solid var(--line);border-bottom:5px solid var(--navy);border-radius:16px;padding:28px}
+:root[data-theme="dark"] .card{border-bottom-color:var(--amber)}
+.card i{font-size:30px;color:var(--navy)} :root[data-theme="dark"] .card i{color:var(--amber)}
+.card h3{font-size:22px;margin:14px 0 8px}
+.card p{color:var(--muted)}
+.card .num{float:right;font:800 40px Manrope,sans-serif;color:var(--navy-tint);line-height:1}
+.dark{background:linear-gradient(135deg,var(--navy),var(--indigo));color:#fff}
+.dark .card{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.14);border-bottom-color:var(--amber)}
+.dark .card i{color:var(--amber)} .dark .card p{color:#C9D6E8}
+footer{padding:36px 6vw 36px 150px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;color:var(--muted);font-size:14px;border-top:1px solid var(--line)}
+footer b{color:var(--ink)}
+
+/* request access */
+dialog{border:0;border-radius:20px;padding:30px;max-width:420px;background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
+dialog::backdrop{background:rgba(8,26,48,.55)}
+dialog h3{font-size:22px;margin-bottom:8px} dialog p{color:var(--muted);margin-bottom:20px}
+
+@media (max-width:900px){
+  .nav{top:auto;bottom:14px;left:50%;transform:translateX(-50%);flex-direction:row;padding:6px 10px}
+  .nav .logo{display:none}
+  .hero{grid-template-columns:1fr;padding:50px 16px 120px;min-height:auto}
+  .art{height:420px;overflow:hidden;margin:0 -16px}
+  .mock{left:6%;right:6%}
+  .tiles{grid-template-columns:repeat(2,1fr)}
+  section.band,footer{padding-left:16px;padding-right:16px}
+  .cards{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+
+<nav class="nav" aria-label="Main">
+  <div class="logo" title="Churn404"><i class="ri-radar-line"></i></div>
+  <a href="#top"><i class="ri-home-5-line"></i>Home</a>
+  <a href="#how"><i class="ri-route-line"></i>How</a>
+  <a href="#roles"><i class="ri-team-line"></i>Roles</a>
+  <a href="/app"><i class="ri-login-circle-line"></i>Log in</a>
+  <button id="theme" type="button" aria-label="Toggle dark mode"><i class="ri-moon-line"></i>Theme</button>
+</nav>
+
+<header class="hero" id="top">
+  <div>
+    <span class="chip"><i class="ri-star-fill"></i>BancABC Universities Hackathon 2026</span>
+    <h1>Catch the quiet ones <span>before they</span> <em>leave.</em></h1>
+    <p class="lead">Churn404 spots customers going silent, puts a number on what they're worth,
+      and tells every relationship manager who to call today and what to say.</p>
+    <div class="cta">
+      <a class="btn btn-amber" href="/app">Log in <i class="ri-arrow-right-line"></i></a>
+      <button class="btn btn-ghost" type="button" id="req">Request access</button>
+    </div>
+    <div class="trust">
+      <span><i class="ri-shield-check-fill"></i>Runs on bank premises</span>
+      <span><i class="ri-shield-check-fill"></i>Masked customer IDs</span>
+      <span><i class="ri-shield-check-fill"></i>AI runs offline</span>
+    </div>
+  </div>
+
+  <div class="art" aria-hidden="true">
+    <svg class="ribbon" viewBox="0 0 600 560" preserveAspectRatio="none">
+      <path d="M40 520 L300 40 L560 520 L470 520 L300 210 L130 520 Z" fill="var(--navy)" opacity=".95"/>
+    </svg>
+    <span class="dot" style="width:70px;height:70px;right:2%;top:4%"></span>
+    <span class="dot" style="width:36px;height:36px;left:0;top:36%"></span>
+    <span class="dot" style="width:110px;height:110px;right:-40px;bottom:6%"></span>
+
+    <div class="mock">
+      <div class="mock-top"><b>Who to contact today</b><small>Bulawayo Main · 25 calls</small></div>
+      <div class="tiles">
+        <div class="tile"><b data-k="all">19,596</b><small>Customers</small></div>
+        <div class="tile save"><b data-k="save">2,961</b><small>Save now</small></div>
+        <div class="tile warm"><b data-k="warm">6,837</b><small>Keep warm</small></div>
+        <div class="tile grow"><b data-k="grow">2,407</b><small>Grow</small></div>
+      </div>
+      <div class="row"><span class="av">TM</span><span class="grow-1">T. Moyo<small>Quiet 64 days · USD 182/month at risk</small></span><span class="pill save">Save now</span><span class="call">Call</span></div>
+      <div class="row"><span class="av">RN</span><span class="grow-1">R. Ndlovu<small>Quiet 41 days · usual gap 9 days</small></span><span class="pill save">Save now</span><span class="call">Call</span></div>
+      <div class="row last"><span class="av">KS</span><span class="grow-1">K. Sibanda<small>Quiet 33 days · lower value</small></span><span class="pill warm">Keep warm</span><span class="call">Text</span></div>
+    </div>
+  </div>
+</header>
+
+<section class="band" id="how">
+  <p class="eyebrow">How it works</p>
+  <h2>From silent account to saved customer in three steps.</h2>
+  <div class="cards">
+    <div class="card"><span class="num">01</span><i class="ri-alarm-warning-line"></i><h3>Detect</h3>
+      <p>Flags customers who go quiet for 30, 60 or 90 days, measured against their own usual rhythm.</p></div>
+    <div class="card"><span class="num">02</span><i class="ri-scales-3-line"></i><h3>Decide</h3>
+      <p>Weighs churn risk against revenue: call personally, send a text, offer one product, or leave alone.</p></div>
+    <div class="card"><span class="num">03</span><i class="ri-phone-line"></i><h3>Act</h3>
+      <p>Gives the relationship manager a ready call script, logs the outcome, and rolls it up into reports.</p></div>
+  </div>
+</section>
+
+<section class="band dark" id="roles">
+  <p class="eyebrow">One system, three views</p>
+  <h2>Everyone sees exactly what their job needs. Nothing more.</h2>
+  <div class="cards">
+    <div class="card"><i class="ri-customer-service-2-line"></i><h3>Account Relationship Manager</h3>
+      <p>Today's call list for their branch, customer profiles, call scripts and follow-ups.</p></div>
+    <div class="card"><i class="ri-line-chart-line"></i><h3>Marketing Head of Department</h3>
+      <p>Churn trends, revenue at risk, segment and currency reports, team progress.</p></div>
+    <div class="card"><i class="ri-shield-user-line"></i><h3>IT Administrator</h3>
+      <p>Users and roles, audit log, data status and settings. No customer financials.</p></div>
+  </div>
+</section>
+
+<footer>
+  <span><b>Churn404</b> · Team Churn404, NUST</span>
+  <span>Built for BancABC · Fresh Thinking. Smart Banking.</span>
+</footer>
+
+<dialog id="reqDlg">
+  <h3>Request access</h3>
+  <p>Accounts are created by your IT Administrator, who assigns your role and branch. Contact them to get set up.</p>
+  <form method="dialog"><button class="btn btn-amber">Got it</button></form>
+</dialog>
+
+<script>
+// theme toggle (remembered per browser)
+const root = document.documentElement, tbtn = document.getElementById("theme");
+const setTheme = t => { root.dataset.theme = t; tbtn.querySelector("i").className = t === "dark" ? "ri-sun-line" : "ri-moon-line"; };
+try { setTheme(localStorage.getItem("c404-theme") || "light"); } catch (e) { setTheme("light"); }
+tbtn.onclick = () => { const t = root.dataset.theme === "dark" ? "light" : "dark"; setTheme(t); try { localStorage.setItem("c404-theme", t); } catch (e) {} };
+
+document.getElementById("req").onclick = () => document.getElementById("reqDlg").showModal();
+
+// live counts for the mockup, if the server shares them
+fetch("/api/queue").then(r => r.ok ? r.json() : null).then(d => {
+  if (!d || !d.counts) return;
+  document.querySelectorAll("[data-k]").forEach(el => {
+    const v = d.counts[el.dataset.k]; if (v != null) el.textContent = v.toLocaleString();
+  });
+}).catch(() => {});
+</script>
+</body>
+</html>
