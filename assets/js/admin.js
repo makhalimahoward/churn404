@@ -272,7 +272,7 @@
       ["Session timeout", `${esc(h.session_hours)} hours`],
       ["Audit log", '<span class="chip good">Append only</span>'],
     ]
-      .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`)
+      .map(([k, v]) => `<div class="tile"><dt>${k}</dt><dd>${v}</dd></div>`)
       .join("");
     $("#sessH").textContent = `Sessions end after ${h.session_hours}h`;
   }
@@ -346,7 +346,6 @@
       `"Unused" means no sign-in for ${o.dormant_days} days.`;
     $("#teamMini").innerHTML = team.users.length
       ? `<table class="tbl">${team.users
-          .slice(0, 6)
           .map(
             (u) =>
               `<tr><td><b>${esc(u.name)}</b>${online.has(u.id) ? '<span class="online"></span>' : ""}<small>${esc(u.role_label)}${u.branch ? " · " + esc(u.branch) : ""}</small></td>
@@ -576,18 +575,28 @@
     aiAdd("ai-m u", `<p>${esc(text)}</p>`);
     aiChips();
     const wait = aiAdd(
-      "ai-m a ai-dots",
+      "ai-m a ai-typing",
       "<span></span><span></span><span></span>",
     );
+    // Abby always 'thinks' for at least THINK_MS, even when the answer is instant
+    const THINK_MS = 3000;
+    const started = Date.now();
+    let r = null;
+    let failure = null;
     try {
-      const r = await api("/api/admin/assistant", { text });
-      wait.remove();
+      r = await api("/api/admin/assistant", { text });
+    } catch (err) {
+      failure = err;
+    }
+    const left = THINK_MS - (Date.now() - started);
+    if (left > 0) await new Promise((res) => setTimeout(res, left));
+    wait.remove();
+    if (failure) {
+      aiAdd("ai-m a err", `<p>${esc(failure.message)}</p>`);
+    } else {
       aiAdd("ai-m a", fmt(r.reply));
       (r.proposals || []).forEach(aiCard);
       aiChips(r.chips);
-    } catch (err) {
-      wait.remove();
-      aiAdd("ai-m a err", `<p>${esc(err.message)}</p>`);
     }
     ai.busy = false;
     ai.send.disabled = false;
@@ -600,6 +609,10 @@
   function aiOpen(on) {
     const fab = $("#aiFab");
     $("#aiPanel").hidden = !on;
+    if (on) {
+      $("#aiBubble").hidden = true;
+      $("#aiDots").hidden = true;
+    }
     fab.classList.toggle("open", on);
     fab.setAttribute("aria-expanded", String(on));
     fab.setAttribute("aria-label", on ? "Close Abby" : "Open Abby");
@@ -612,8 +625,28 @@
         ai.started = true;
       }
       ai.input.focus();
+    } else {
+      aiExpand(false);
     }
   }
+  // Expand: the panel grows to the middle and the page behind is blurred. Shrink reverses it
+  function aiExpand(on) {
+    const panel = $("#aiPanel");
+    panel.classList.toggle("ai-expanded", on);
+    $("#aiScrim").classList.toggle("on", on);
+    const b = $("#aiExpand");
+    b.setAttribute("aria-pressed", String(on));
+    b.setAttribute("aria-label", on ? "Shrink" : "Expand");
+    b.title = on ? "Shrink" : "Expand";
+    b.querySelector("i").className = on
+      ? "ri-fullscreen-exit-line"
+      : "ri-fullscreen-line";
+    if (on) ai.input.focus();
+  }
+  $("#aiExpand").addEventListener("click", () =>
+    aiExpand(!$("#aiPanel").classList.contains("ai-expanded")),
+  );
+  $("#aiScrim").addEventListener("click", () => aiExpand(false));
   $("#aiFab").addEventListener("click", () => aiOpen($("#aiPanel").hidden));
   $("#aiClose").addEventListener("click", () => aiOpen(false));
   $("#aiClear").addEventListener("click", aiReset);
@@ -635,8 +668,13 @@
       !$("#aiPanel").hidden &&
       !document.querySelector("dialog[open]")
     )
-      aiOpen(false);
+      aiKey();
   });
+  // Escape shrinks an expanded panel first, then closes it
+  function aiKey() {
+    if ($("#aiPanel").classList.contains("ai-expanded")) aiExpand(false);
+    else aiOpen(false);
+  }
   // Confirm / Cancel on an action card. Only these buttons ever change anything.
   ai.box.addEventListener("click", async (e) => {
     const ok = e.target.closest("[data-confirm]"),
@@ -973,4 +1011,99 @@
     load().catch((err) => say(err.message));
     setInterval(() => load().catch(() => {}), 10000); // keep tiles and the assistant bubble fresh
   })();
+  // ========== 25.0 Settings, access matrix, privacy, backup ==========
+  async function loadSettings() {
+    const s = await api("/api/admin/settings");
+    const q = s.quiet_days.length === 3 ? s.quiet_days : [30, 60, 90];
+    $("#setLimit").value = s.daily_limit;
+    $("#setQ1").value = q[0];
+    $("#setQ2").value = q[1];
+    $("#setQ3").value = q[2];
+    $("#lastBackup").textContent = s.last_backup || "none";
+    $("#setMsg").textContent = "";
+  }
+
+  async function loadAccess() {
+    const { rows } = await api("/api/admin/access-matrix");
+    $("#accessTbl").innerHTML =
+      "<tr><th>Who can see</th><th>IT Administrator</th><th>Relationship Manager</th><th>Marketing Head</th></tr>" +
+      rows
+        .map(
+          (r) =>
+            `<tr><td>${esc(r[0])}</td>${r
+              .slice(1)
+              .map((v) => `<td>${esc(v)}</td>`)
+              .join("")}</tr>`,
+        )
+        .join("");
+  }
+
+  async function loadPrivacy() {
+    const p = await api("/api/admin/privacy");
+    $("#privacyList").innerHTML = p.points
+      .map((t) => `<li>${esc(t)}</li>`)
+      .join("");
+    $("#privacyDb").textContent = p.records_db;
+  }
+
+  // Settings has three tabs. Opening Settings always starts on the first one
+  function showPane(name) {
+    document
+      .querySelectorAll(".tabs [data-pane]")
+      .forEach((x) => x.classList.toggle("on", x.dataset.pane === name));
+    document
+      .querySelectorAll(".pane")
+      .forEach((p) => (p.hidden = p.id !== "pane-" + name));
+  }
+  $("#nav").addEventListener("click", (e) => {
+    const a = e.target.closest("[data-v]");
+    if (a && a.dataset.v === "settings") {
+      showPane("limits");
+      loadSettings().catch((err) => ($("#setMsg").textContent = err.message));
+    }
+  });
+  document.querySelectorAll(".tabs [data-pane]").forEach((b) =>
+    b.addEventListener("click", () => {
+      showPane(b.dataset.pane);
+      if (b.dataset.pane === "access")
+        loadAccess().catch(
+          (err) => ($("#accessErr").textContent = err.message),
+        );
+      if (b.dataset.pane === "privacy")
+        loadPrivacy().catch(
+          (err) => ($("#privacyErr").textContent = err.message),
+        );
+    }),
+  );
+
+  $("#setForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = $("#setMsg");
+    msg.textContent = "Saving…";
+    try {
+      await api("/api/admin/settings", {
+        daily_limit: Number($("#setLimit").value),
+        quiet_days: [
+          $("#setQ1").value,
+          $("#setQ2").value,
+          $("#setQ3").value,
+        ].map(Number),
+      });
+      msg.textContent = "Saved.";
+    } catch (err) {
+      msg.textContent = err.message;
+    }
+  });
+
+  $("#backupBtn").addEventListener("click", async () => {
+    const msg = $("#backupMsg");
+    msg.textContent = "Copying…";
+    try {
+      const r = await api("/api/admin/backup", {});
+      msg.textContent = `Backed up to ${r.file}`;
+      $("#lastBackup").textContent = new Date().toLocaleString();
+    } catch (err) {
+      msg.textContent = err.message;
+    }
+  });
 })();

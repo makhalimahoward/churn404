@@ -1267,7 +1267,8 @@ html[data-theme="dark"] .ai-m.u {
   margin-bottom: 0;
 }
 
-.ai-dots span {
+.ai-dots span,
+.ai-typing span {
   display: inline-block;
   width: 7px;
   height: 7px;
@@ -1277,11 +1278,13 @@ html[data-theme="dark"] .ai-m.u {
   animation: aiDot 1s infinite;
 }
 
-.ai-dots span:nth-child(2) {
+.ai-dots span:nth-child(2),
+.ai-typing span:nth-child(2) {
   animation-delay: .15s;
 }
 
-.ai-dots span:nth-child(3) {
+.ai-dots span:nth-child(3),
+.ai-typing span:nth-child(3) {
   animation-delay: .3s;
 }
 
@@ -1861,4 +1864,649 @@ html[data-theme="dark"] .ai-fab {
 
 html[data-theme="dark"] .ai-fab:hover {
   background: radial-gradient(circle at 34% 26%, rgba(94, 149, 206, var(--abby-a)) 0%, rgba(51, 111, 176, var(--abby-a)) 28%, rgba(35, 90, 154, var(--abby-a)) 60%, rgba(10, 37, 72, var(--abby-a)) 100%);
+}
+
+/* ========== 14.0 Abby chat: plain panel, expandable ========== */
+.ai-panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 20px 50px -20px rgba(13, 52, 96, .35);
+  transition: width .5s cubic-bezier(.2, .8, .2, 1), height .5s cubic-bezier(.2, .8, .2, 1),
+    right .5s cubic-bezier(.2, .8, .2, 1), bottom .5s cubic-bezier(.2, .8, .2, 1),
+    border-radius .5s ease;
+}
+
+html[data-theme="dark"] .ai-panel {
+  border-color: rgba(127, 168, 217, .18);
+}
+
+/* Header: plain, with a navy title and a flat icon */
+.ai-head {
+  background: var(--card);
+  color: var(--ink);
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ai-head::after {
+  content: none;
+}
+
+.ai-head small {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.ai-mark {
+  width: 34px;
+  height: 34px;
+  color: #fff;
+  background: var(--navy);
+  box-shadow: none;
+}
+
+html[data-theme="dark"] .ai-mark {
+  background: #1B4A80;
+}
+
+.ai-head button {
+  background: var(--navy-tint);
+  color: var(--navy);
+}
+
+.ai-head button:hover {
+  background: var(--line);
+}
+
+html[data-theme="dark"] .ai-head button {
+  background: rgba(255, 255, 255, .08);
+  color: var(--ink);
+}
+
+/* Messages: flat, no gold edges */
+.ai-m.a {
+  background: var(--navy-tint);
+  color: var(--ink);
+  border: 0;
+  border-radius: 14px;
+  box-shadow: none;
+}
+
+.ai-m.u {
+  background: var(--navy);
+  color: #fff;
+  border-radius: 14px;
+  box-shadow: none;
+}
+
+html[data-theme="dark"] .ai-m.u {
+  background: #1B4A80;
+}
+
+/* Footer: plain input and a navy send button */
+.ai-foot {
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  padding: 12px 14px 14px;
+}
+
+.ai-row textarea {
+  border-radius: 12px;
+  padding: 10px 14px;
+  background: var(--bg);
+  box-shadow: none;
+}
+
+.ai-send {
+  background: var(--navy);
+  color: #fff;
+  box-shadow: none;
+}
+
+html[data-theme="dark"] .ai-send {
+  background: #1B4A80;
+  color: #fff;
+}
+
+/* ---------- Expanded: centred, the page behind is lightly blurred ---------- */
+.ai-panel.ai-expanded {
+  right: calc(50vw - min(490px, 45vw));
+  bottom: calc(50vh - min(410px, 39vh));
+  width: min(980px, 90vw);
+  height: min(820px, 78vh);
+  max-width: none;
+  border-radius: 20px;
+  box-shadow: 0 40px 100px -40px rgba(8, 26, 48, .5);
+}
+
+/* In the expanded view, the conversation sits in a centred column */
+.ai-panel.ai-expanded .ai-head,
+.ai-panel.ai-expanded .ai-msgs,
+.ai-panel.ai-expanded .ai-chips,
+.ai-panel.ai-expanded .ai-foot {
+  padding-left: max(18px, calc(50% - 340px));
+  padding-right: max(18px, calc(50% - 340px));
+}
+
+.ai-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(8, 26, 48, 0);
+  backdrop-filter: blur(0);
+  -webkit-backdrop-filter: blur(0);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .4s ease, backdrop-filter .4s ease, -webkit-backdrop-filter .4s ease;
+}
+
+.ai-scrim.on {
+  opacity: 1;
+  pointer-events: auto;
+  background: rgba(8, 26, 48, .25);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+@media (max-width: 520px) {
+  .ai-panel.ai-expanded {
+    right: 8px;
+    bottom: 8px;
+    width: calc(100vw - 16px);
+    height: calc(100vh - 16px);
+    border-radius: 16px;
+  }
+
+  .ai-panel.ai-expanded .ai-head,
+  .ai-panel.ai-expanded .ai-msgs,
+  .ai-panel.ai-expanded .ai-chips,
+  .ai-panel.ai-expanded .ai-foot {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+}
+
+/* Abby's 'thinking' bubble, inside the chat (the notification's dots use .ai-dots) */
+.ai-m.ai-typing {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 12px 14px;
+}
+
+/* ========== 15.0 Overview: balanced layout ========== */
+/* Top row: Needs attention and System health, equal height. Bottom row: Team across the full width */
+#v-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: 20px;
+  align-items: stretch;
+}
+
+#v-overview>.stack {
+  display: contents;
+}
+
+#v-overview .card {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+#v-overview .c-attn {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+#v-overview .c-health {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+#v-overview .c-team {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+/* System health: label and value in tiles, filling the card */
+#v-overview dl.health {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  flex: 1;
+  align-content: start;
+}
+
+#v-overview dl.health .tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+#v-overview dl.health dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+#v-overview dl.health dd {
+  margin: 0;
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+/* Team: a clean table with the last sign-in on the right */
+#v-overview #teamMini .tbl td {
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+#v-overview #teamMini .tbl tr:last-child td {
+  border-bottom: 0;
+}
+
+#v-overview #teamMini .tbl td:last-child {
+  text-align: right;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  #v-overview {
+    grid-template-columns: 1fr;
+  }
+
+  #v-overview .c-attn,
+  #v-overview .c-health,
+  #v-overview .c-team {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
+
+/* ========== 16.0 Overview: shorter page, and a see-through bubble ========== */
+/* System health: three tiles across, so the card is shorter */
+#v-overview dl.health {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#v-overview dl.health .tile {
+  padding: 10px 12px;
+  gap: 4px;
+}
+
+#v-overview dl.health dd {
+  font-size: 13px;
+}
+
+/* Team: compact rows. The first four show here; Manage opens the full list */
+#v-overview #teamMini .tbl td {
+  padding: 8px 10px;
+}
+
+/* No row cap: the list scrolls inside the card instead */
+
+/* Abby's notification bubble: see-through glass, so the page shows through it */
+.ai-bubble {
+  background: linear-gradient(135deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, .06));
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  backdrop-filter: blur(10px) saturate(140%);
+  border-color: rgba(255, 255, 255, .45);
+}
+
+html[data-theme="dark"] .ai-bubble {
+  background: linear-gradient(135deg, rgba(127, 168, 217, .2), rgba(127, 168, 217, .05));
+  border-color: rgba(127, 168, 217, .3);
+}
+
+/* ========== 17.0 System health: aligned tiles ========== */
+/* Every tile is centred. Labels share one height, so the values line up across the row */
+#v-overview dl.health .tile {
+  align-items: center;
+  justify-content: flex-start;
+  text-align: center;
+}
+
+#v-overview dl.health dt {
+  min-height: 2.5em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.25;
+}
+
+#v-overview dl.health dd {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 6px;
+  text-align: center;
+  line-height: 1.35;
+}
+
+#v-overview dl.health dd .hint {
+  width: 100%;
+  text-align: center;
+  font-weight: 400;
+}
+
+/* ========== 18.0 Hero: one blue, no purple ========== */
+/* The gradient stays on the site's navy family. The pale glow, ring and ribbon are unchanged */
+.hero {
+  background: linear-gradient(135deg, #0D3460 0%, #02346A 100%);
+}
+
+/* ========== 19.0 Sidebar: active item by text only ========== */
+/* No background behind the current page. The current item is darker and fully opaque,
+   the others are faded, so the difference is in the text itself */
+.side a {
+  opacity: .6;
+  transition: opacity .15s, color .15s;
+}
+
+.side a:hover,
+.side a:focus-visible {
+  opacity: 1;
+}
+
+.side a.on {
+  background: none;
+  color: var(--ink);
+  opacity: 1;
+  font-weight: 700;
+}
+
+html[data-theme="dark"] .side a.on {
+  background: none;
+  color: #fff;
+}
+
+/* ========== 20.0 One colour scheme: navy and gold, no green or red ========== */
+/* Every status colour is redefined here. Good is navy, attention is gold, warning is a lighter gold.
+   Each rule that used green or red now uses these, so nothing is left in the old colours */
+:root {
+  --low: #0D3460;
+  --med: #C9A23A;
+  --high: #A87A10;
+}
+
+html[data-theme="dark"] {
+  --low: #7FA8D9;
+  --med: #E4C35B;
+  --high: #E4C35B;
+}
+
+/* Status chips: navy for good, gold for attention. The old red and green tints are gone */
+.chip.good {
+  background: rgba(13, 52, 96, .1);
+  color: #0D3460;
+}
+
+.chip.bad,
+.chip.warn {
+  background: rgba(201, 162, 58, .18);
+  color: #8A6410;
+}
+
+html[data-theme="dark"] .chip.good {
+  background: rgba(127, 168, 217, .16);
+  color: #BFD6F2;
+}
+
+html[data-theme="dark"] .chip.bad,
+html[data-theme="dark"] .chip.warn {
+  background: rgba(228, 195, 91, .16);
+  color: #E4C35B;
+}
+
+/* Live dot: navy */
+.online {
+  background: #0D3460;
+}
+
+html[data-theme="dark"] .online {
+  background: #7FA8D9;
+}
+
+/* ========== 21.0 System health: a list of rows, labels left, values right ========== */
+/* One column, every row the same height, a hairline between rows. Values align on the right edge */
+#v-overview dl.health {
+  display: block;
+  margin: 0;
+}
+
+#v-overview dl.health .tile {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+
+#v-overview dl.health .tile:last-child {
+  border-bottom: 0;
+}
+
+#v-overview dl.health dt {
+  min-height: 0;
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.3;
+  flex: none;
+}
+
+#v-overview dl.health dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+#v-overview dl.health dd .hint {
+  display: inline;
+  width: auto;
+  text-align: right;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* ========== 22.0 Overview: fixed-height top row, lists scroll inside their cards ========== */
+/* The top row keeps one height, so Team stays on screen. Long lists scroll inside their card */
+#v-overview .c-attn,
+#v-overview .c-health {
+  height: 340px;
+  min-height: 0;
+}
+
+#v-overview .c-attn {
+  overflow-y: auto;
+}
+
+#v-overview dl.health {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 6px;
+  scrollbar-width: thin;
+}
+
+@media (max-width: 900px) {
+
+  #v-overview .c-attn,
+  #v-overview .c-health {
+    height: auto;
+  }
+
+  #v-overview dl.health {
+    overflow: visible;
+  }
+}
+
+/* ========== 23.0 Overview: hidden scrollbars, still scrollable ========== */
+/* The lists scroll with the wheel or trackpad. The scrollbar itself is hidden */
+#v-overview dl.health,
+#v-overview .c-attn {
+  scrollbar-width: none;
+}
+
+#v-overview dl.health::-webkit-scrollbar,
+#v-overview .c-attn::-webkit-scrollbar {
+  display: none;
+}
+
+/* ========== 24.0 Team on the overview: scrolls when the list is long ========== */
+#v-overview #teamMini {
+  max-height: 300px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+#v-overview #teamMini::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  #v-overview #teamMini {
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+/* ========== 26.0 Settings, access matrix and privacy ========== */
+.setgrid {
+  display: grid;
+  gap: 14px;
+  max-width: 560px;
+}
+
+.setgrid label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.setgrid input {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+.setgrid fieldset {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.setgrid legend {
+  padding: 0 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.setgrid .quiet {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.setgrid .actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+#accessTbl th {
+  text-align: left;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+
+#accessTbl td {
+  padding: 10px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+#accessTbl td:first-child {
+  font-weight: 600;
+}
+
+ul.plain {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+/* ========== 27.0 Settings tabs: text only, like the sidebar ========== */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: 0 0 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs button {
+  padding: 0 0 10px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  opacity: .6;
+}
+
+.tabs button:hover {
+  opacity: 1;
+}
+
+.tabs button.on {
+  color: var(--ink);
+  font-weight: 700;
+  opacity: 1;
+  box-shadow: inset 0 -2px 0 var(--navy);
+}
+
+html[data-theme="dark"] .tabs button.on {
+  color: #fff;
+  box-shadow: inset 0 -2px 0 #7FA8D9;
+}
+
+.pane[hidden] {
+  display: none;
 }

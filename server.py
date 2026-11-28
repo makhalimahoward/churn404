@@ -260,6 +260,73 @@ def build_eod_html():
     ]
     return "".join(parts).encode()
 
+ACCESS_MATRIX = [
+    ["Users and roles", "Yes", "No", "No"],
+    ["Approve sign-up requests", "Yes", "No", "No"],
+    ["Audit log (read only)", "Yes", "No", "No"],
+    ["System health: data, model, backup", "Yes", "No", "No"],
+    ["Settings: daily list, quiet thresholds", "Yes", "No", "No"],
+    ["Privacy panel", "Yes", "No", "No"],
+    ["Today's call list", "No", "Own branch", "No"],
+    ["Customer profiles, including balances", "No", "Own branch", "All branches, read only"],
+    ["Revenue at risk, ARPU, trends, reports", "No", "No", "Yes"],
+]
+
+def settings_view():
+    rt = json.load(open(RUNTIME)) if RUNTIME.exists() else {}
+    backups = sorted((OUT / "backups").glob("*.db"), key=lambda f: f.stat().st_mtime) if (OUT / "backups").exists() else []
+    return {"daily_limit": LIMIT, "quiet_days": rt.get("quiet_days", []),
+            "last_backup": time.strftime("%Y-%m-%d %H:%M", time.localtime(backups[-1].stat().st_mtime)) if backups else None}
+
+def _num(v, lo, hi, name):
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a number")
+    if not lo <= x <= hi:
+        raise ValueError(f"{name} must be from {lo:g} to {hi:g}")
+    return x
+
+def save_settings(body):
+    """Validates everything first, then writes. Nothing is saved if any value is wrong."""
+    global LIMIT
+    rt = json.load(open(RUNTIME)) if RUNTIME.exists() else {}
+    new_limit = None
+    if "daily_limit" in body:
+        new_limit = int(_num(body["daily_limit"], 5, 200, "Daily list size"))
+    if "quiet_days" in body:
+        q = sorted({int(_num(x, 7, 365, "Quiet thresholds")) for x in body["quiet_days"]})
+        if len(q) != 3:
+            raise ValueError("Enter three different quiet thresholds")
+        rt["quiet_days"] = q
+    if new_limit is not None:
+        LIMIT = new_limit
+        rt["daily_limit"] = new_limit
+    RUNTIME.write_text(json.dumps(rt))
+    return settings_view()
+
+def make_backup():
+    d = OUT / "backups"
+    d.mkdir(exist_ok=True)
+    path = d / time.strftime("churn404-%Y%m%d-%H%M%S.db")
+    src, dst = sqlite3.connect(DB), sqlite3.connect(path)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    return path
+
+def privacy_view():
+    return {"points": [
+        "Customers are shown by a masked ID only. No customer name appears on any admin screen.",
+        f"Masked IDs are a {CFG.get('mask_len', '?')}-character salted hash, so the real ID cannot be read back.",
+        "The server listens on this laptop only (127.0.0.1). Nothing is sent to the internet.",
+        "The assistant runs on this computer with a local model. Chat text stays here.",
+        f"Sessions end after {accounts.SESSION_HOURS} hours. Every change is written to the audit log, which is add-only.",
+        "IT Administrators see users, roles, the audit log and system health. They never see customer financials.",
+    ], "records_db": DB.name}
+
 def admin_health():
     """System facts for the IT Administrator. Nothing about customers."""
     backups = sorted((OUT / "backups").glob("*.db"), key=lambda f: f.stat().st_mtime) if (OUT / "backups").exists() else []
@@ -370,6 +437,9 @@ class H(BaseHTTPRequestHandler):
             if p.startswith("/api/admin/"):
                 me = self.require(ADMIN_ROLES)
                 if not me: return
+                if p == "/api/admin/settings": return self.send(200, settings_view())
+                if p == "/api/admin/access-matrix": return self.send(200, {"rows": ACCESS_MATRIX})
+                if p == "/api/admin/privacy": return self.send(200, privacy_view())
                 if p == "/api/admin/users":
                     with db() as c:
                         return self.send(200, {"users": accounts.list_users(c, qs.get("status", ["pending"])[0])})
@@ -456,6 +526,17 @@ class H(BaseHTTPRequestHandler):
             if self.path.startswith("/api/admin/"):
                 me = self.require(ADMIN_ROLES)
                 if not me: return
+                if self.path == "/api/admin/settings":
+                    try:
+                        saved = save_settings(body)
+                    except ValueError as e:
+                        return self.send(400, {"error": str(e)})
+                    self.log(me["name"], "settings", "saved", json.dumps(body, sort_keys=True))
+                    return self.send(200, saved)
+                if self.path == "/api/admin/backup":
+                    path = make_backup()
+                    self.log(me["name"], "backup", path.name, "records database copied")
+                    return self.send(200, {"ok": True, "file": path.name})
                 if self.path == "/api/admin/assistant":
                     with db() as c:
                         res = admin_ai.answer(c, me, str(body.get("text") or "")[:400], admin_health(), LOCAL_MODEL)
@@ -511,13 +592,13 @@ class H(BaseHTTPRequestHandler):
                               (r["masked_id"], name, time.strftime("%Y-%m-%d %H:%M:%S")))
                 return self.send(200, {"ok": True, "assignee": name})
             if self.path == "/api/settings":
-                n = int(body.get("daily_limit", LIMIT))
-                if not 5 <= n <= 200:
-                    return self.send(400, {"error": "daily_limit must be 5 to 200"})
-                if n != LIMIT:
-                    self.log(me["username"], "settings", "daily_limit", f"{LIMIT} -> {n}")
-                LIMIT = n
-                RUNTIME.write_text(json.dumps({"daily_limit": LIMIT}))
+                me = self.require(ADMIN_ROLES)
+                if not me: return
+                try:
+                    save_settings(body)
+                except ValueError as e:
+                    return self.send(400, {"error": str(e)})
+                self.log(me["name"], "settings", "daily_limit", str(LIMIT))
                 return self.send(200, {"daily_limit": LIMIT})
         except Exception as e:
             return self.send(500, {"error": str(e)})

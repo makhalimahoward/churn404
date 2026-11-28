@@ -477,7 +477,11 @@ def _route(c, me, text, health, model, _depth=0):
     t = re.sub(r"^(please|pls|ok|okay|yes|go ahead and|can you|could you|would you|kindly)[, ]+", "", t)
     question = bool(re.match(r"^(who|what|which|how|why|when|where|is|are|does|do|should|would|any)\b", t))
 
-    if re.fullmatch(r"(hi|hello|hey|yo|help|\?|what can you do\??|commands)", t):
+    bare = re.sub(r"[\s!.?,]+$", "", t)
+    if re.fullmatch(r"(h+i+e*|hiya|heya|hey+|hello+|yo+|sup|howdy|morning|afternoon|evening|good (morning|afternoon|evening))", bare):
+        return _reply("Hi! What do you need? You can ask who is waiting, check the audit log or system health, "
+                      "or tell me what to do, such as **approve Tinashe**.", chips=CHIPS_START)
+    if re.fullmatch(r"(help|\?|what can you do\??|commands)", t):
         return _reply(HELP, chips=CHIPS_START)
 
     g = re.match(r"^(?:what(?:'s| is| are)|explain|define|tell me about|meaning of)\s+(?:an?\s+|the\s+)?(.+?)\??$", t)
