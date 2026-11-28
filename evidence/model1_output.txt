@@ -1,0 +1,25 @@
+AVG DAYS BETWEEN A CUSTOMER'S TRANSACTIONS BY BANK STATUS (all txn types)
+                 median  mean
+customer_status              
+Active              9.1   9.1
+Dormant            45.4  45.4
+Restricted          9.2   9.1
+
+TRAIN rows 69107 (quiet rate 0.287) | TEST rows 19596 (quiet rate 0.505)
+
+RESULTS ON TEST SNAPSHOT 2026-08-01 (trained only on earlier snapshots)
+Rule: recency: ROC-AUC 0.883 | PR-AUC 0.916 | P@50 1.000 | P@100 1.000 | P@500 1.000 | P@2000 1.000 | lift@10% 1.98
+Rule: rhythm ratio: ROC-AUC 0.903 | PR-AUC 0.937 | P@50 1.000 | P@100 1.000 | P@500 1.000 | P@2000 1.000 | lift@10% 1.98
+Logistic regression: ROC-AUC 0.920 | PR-AUC 0.947 | P@50 1.000 | P@100 1.000 | P@500 1.000 | P@2000 1.000 | lift@10% 1.98
+Gradient boosting: ROC-AUC 0.900 | PR-AUC 0.930 | P@50 1.000 | P@100 1.000 | P@500 1.000 | P@2000 1.000 | lift@10% 1.98
+Gradient boosting + total txn count (artefact check): ROC-AUC 0.998 | PR-AUC 0.998 | P@50 1.000 | P@100 1.000 | P@500 1.000 | P@2000 1.000 | lift@10% 1.98
+
+FEATURE IMPORTANCE (drop in ROC-AUC when shuffled)
+rhythm_ratio: 0.1709
+mean_gap: 0.1490
+trend: 0.0087
+n30: 0.0070
+usd90: 0.0024
+recency: 0.0004
+n60: -0.0004
+n90: -0.0099

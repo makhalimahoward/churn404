@@ -1,0 +1,58 @@
+TEST SNAPSHOT 2026-08-01: 19596 customers, quiet rate 0.505
+
+1. BOOTSTRAP 95% INTERVALS ( 300 resamples )
+Rule: recency: ROC-AUC 0.883 [0.879, 0.888] | PR-AUC 0.916 [0.912, 0.920]
+Rule: rhythm ratio: ROC-AUC 0.903 [0.899, 0.907] | PR-AUC 0.937 [0.934, 0.940]
+Logistic regression: ROC-AUC 0.920 [0.916, 0.923] | PR-AUC 0.947 [0.944, 0.949]
+Logistic minus recency: ROC-AUC +0.037 [0.033, 0.040] | PR-AUC +0.031 [0.028, 0.033]
+Logistic minus rhythm rule: ROC-AUC +0.016 [0.014, 0.019] | PR-AUC +0.010 [0.008, 0.011]
+(An interval that excludes 0 means the model reliably beats the rule.)
+
+2. CALIBRATION (deciles of predicted score)
+                          customers  mean_predicted  actual_quiet_rate
+bin                                                                   
+(-9.1464e-05, 0.0003311]       1960           0.000              0.073
+(0.0003311, 0.001603]          1960           0.001              0.219
+(0.001603, 0.003858]           1959           0.003              0.152
+(0.003858, 0.01087]            1960           0.007              0.093
+(0.01087, 0.02577]             1959           0.017              0.178
+(0.02577, 0.07488]             1960           0.046              0.404
+(0.07488, 0.8309]              1959           0.503              0.934
+(0.8309, 0.995]                1960           0.956              1.000
+(0.995, 0.9996]                1959           0.998              1.000
+(0.9996, 1.0]                  1960           1.000              1.000
+
+3. FAIRNESS VIEW BY customer_segment (flagged = top 20% of scores)
+customer_segment  customers  quiet_rate  mean_score  flag_rate  roc_auc
+       Corporate        948       0.488       0.350      0.201    0.919
+         NGO/NPO        962       0.502       0.361      0.214    0.915
+          Retail      15729       0.508       0.354      0.198    0.921
+             SME        982       0.518       0.362      0.224    0.917
+           Trust        975       0.477       0.327      0.188    0.909
+
+3. FAIRNESS VIEW BY customer_status (flagged = top 20% of scores)
+customer_status  customers  quiet_rate  mean_score  flag_rate  roc_auc
+         Active      14724       0.499       0.364      0.222    0.929
+     Restricted       4872       0.525       0.320      0.134    0.920
+
+4. ROC-AUC BY HISTORY LENGTH
+short: n=6532, history 10-14 txns, quiet rate 0.284, ROC-AUC 0.917
+medium: n=6532, history 14-19 txns, quiet rate 0.487, ROC-AUC 0.823
+long: n=6532, history 19-21 txns, quiet rate 0.744, ROC-AUC 0.960
+
+5. FAILURE CASES (masked IDs; rank = position in score order)
+False alarms (flagged, but stayed active):
+  false alarms in the top 100: 0
+  false alarms in the top 500: 0
+  false alarms in the top 2000: 0
+  false alarms in the top 5000: 0
+  rank of the first false alarm: 7375
+     masked_id  score  days_since_last  txns_30d  txns_90d  usual_gap_days  rhythm_ratio  went_quiet
+7375    94ac99   0.12               15       1.0       5.0           15.24          0.98           0
+7376    fd1949   0.12               15       1.0       5.0           15.24          0.98           0
+7377    7fe940   0.12               15       1.0       5.0           15.24          0.98           0
+Misses (went quiet, but scored low):
+      masked_id  score  days_since_last  txns_30d  txns_90d  usual_gap_days  rhythm_ratio  went_quiet
+18636    9f438c    0.0                4       2.0       4.0           22.50          0.18           1
+18646    dd7d72    0.0                4       2.0       4.0           22.50          0.18           1
+19003    130dcd    0.0                1       2.0       4.0           22.75          0.04           1

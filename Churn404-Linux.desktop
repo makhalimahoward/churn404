@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Churn404
+Comment=Start the Churn404 dashboard
+Exec=bash -c 'cd "$(dirname "%k")" && python3 launcher/launcher.py'
+Terminal=true
+Categories=Office;

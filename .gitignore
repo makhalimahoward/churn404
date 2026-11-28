@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+output/
+archive/
+ai_key.txt
+*.csv
+settings.json

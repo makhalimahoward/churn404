@@ -1,0 +1,110 @@
+TXN COUNT PER CUSTOMER
+21    48575
+20     1425
+
+STATUS x SEGMENT
+customer_segment  Corporate  NGO/NPO  Retail   SME  Trust
+customer_status                                          
+Active                 1491     1498   23978  1542   1530
+Dormant                 520      510    8011   483    476
+Restricted              489      492    8011   475    494
+
+FIRST TXN DATE BY customer_status
+                       min     median        max
+customer_status                                 
+Active          2025-10-31 2025-10-31 2025-10-31
+Dormant         2022-10-01 2022-11-05 2022-12-11
+Restricted      2025-10-31 2025-10-31 2025-10-31
+
+LAST TXN DATE BY customer_status
+                       min     median        max
+customer_status                                 
+Active          2025-10-31 2026-05-01 2026-10-30
+Dormant         2024-10-30 2025-05-01 2025-10-29
+Restricted      2025-10-31 2026-05-03 2026-10-30
+
+LAST_ACT TXN DATE BY customer_status
+                       min     median        max
+customer_status                                 
+Active          2025-10-31 2026-04-30 2026-10-30
+Dormant         2024-09-23 2025-04-22 2025-10-29
+Restricted      2025-10-31 2026-04-30 2026-10-30
+
+FIRST TXN DATE BY customer_segment
+                        min     median        max
+customer_segment                                 
+Corporate        2022-10-01 2025-10-31 2025-10-31
+NGO/NPO          2022-10-01 2025-10-31 2025-10-31
+Retail           2022-10-01 2025-10-31 2025-10-31
+SME              2022-10-01 2025-10-31 2025-10-31
+Trust            2022-10-01 2025-10-31 2025-10-31
+
+LAST TXN DATE BY customer_segment
+                        min              median        max
+customer_segment                                          
+Corporate        2024-10-30 2026-03-14 00:00:00 2026-10-30
+NGO/NPO          2024-10-30 2026-03-16 00:00:00 2026-10-30
+Retail           2024-10-30 2026-03-17 00:00:00 2026-10-30
+SME              2024-10-30 2026-03-16 00:00:00 2026-10-30
+Trust            2024-10-30 2026-03-16 12:00:00 2026-10-30
+
+LAST_ACT TXN DATE BY customer_segment
+                        min              median        max
+customer_segment                                          
+Corporate        2024-09-23 2026-03-12 12:00:00 2026-10-30
+NGO/NPO          2024-09-24 2026-03-15 00:00:00 2026-10-30
+Retail           2024-09-23 2026-03-16 00:00:00 2026-10-30
+SME              2024-09-26 2026-03-14 00:00:00 2026-10-30
+Trust            2024-09-26 2026-03-15 00:00:00 2026-10-30
+
+DAYS BETWEEN FIRST AND LAST TXN, BY STATUS
+                   count   mean    std    min    25%    50%    75%     max
+customer_status                                                           
+Active           30039.0  182.0  105.0    0.0   91.0  182.0  274.0   364.0
+Dormant          10000.0  907.0  107.0  690.0  815.0  907.0  997.0  1123.0
+Restricted        9961.0  183.0  105.0    0.0   91.0  184.0  274.0   364.0
+
+LABEL AT SNAPSHOT 2026-05-03: quiet in next 90 days, by status
+quiet            False  True 
+customer_status              
+Active           14724  14908
+Restricted        4872   4947
+by segment
+quiet             False  True 
+customer_segment              
+Corporate           948   1003
+NGO/NPO             962   1002
+Retail            15729  15830
+SME                 982   1004
+Trust               975   1016
+
+CUSTOMERS WITH >=1 CUSTOMER-INITIATED TXN, PER QUARTER
+d
+2022Q4     9452
+2023Q1     9886
+2023Q2     9856
+2023Q3     9879
+2023Q4     9882
+2024Q1     9849
+2024Q2     9871
+2024Q3     9854
+2024Q4     9812
+2025Q1     7973
+2025Q2     5443
+2025Q3     3008
+2025Q4    40687
+2026Q1    33237
+2026Q2    23266
+2026Q3    13263
+2026Q4     2980
+Freq: Q-DEC
+
+customer_last_transaction minus real last row date (days)
+count    8842.0
+mean        0.0
+std         0.0
+min         0.0
+25%         0.0
+50%         0.0
+75%         0.0
+max         0.0

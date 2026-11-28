@@ -1,0 +1,15 @@
+ROWS: 1048575
+
+Per currency: median rate, and the share of rows where each rule holds (within 1%)
+  rule A: amount = USD amount x exchange_rate_per_usd   (rate = units of local currency per USD)
+  rule B: amount = USD amount / exchange_rate_per_usd   (rate = USD per unit of local currency)
+  mid:    exchange_rate_per_usd equals units_per_usd_mid_rate
+currency   rows  median_rate  rule_A_%  rule_B_%  equals_mid_%  median_sell_spread_%
+     EUR 209715         0.92     100.0       0.0         100.0                   1.2
+     GBP 209715         0.79     100.0       0.0         100.0                   1.2
+     USD 209715         1.00     100.0      99.0         100.0                   1.2
+     ZAR 209715        18.20     100.0       0.0         100.0                   1.2
+     ZWG 209715        32.00     100.0       0.0         100.0                   1.2
+
+How to read this: the rule with about 100% is the direction the file uses.
+If neither rule is near 100% for a currency, report that currency as unverified.

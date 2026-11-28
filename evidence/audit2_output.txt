@@ -1,0 +1,132 @@
+DATE SAMPLE first/last: ['1/10/2022', '1/10/2022', '31/10/2025', '1/10/2022'] ['9/12/2025', '21/12/2025', '14/9/2026', '16/5/2025']
+PARSED %: 100.0
+RANGE: 2022-10-01 00:00:00 to 2026-10-30 00:00:00 | distinct days: 1490
+SORTED BY DATE: False
+
+ROWS PER QUARTER
+d
+2022Q4     17269
+2023Q1     20551
+2023Q2     20180
+2023Q3     20615
+2023Q4     20519
+2024Q1     20232
+2024Q2     20486
+2024Q3     20452
+2024Q4     19691
+2025Q1     14699
+2025Q2      9444
+2025Q3      4742
+2025Q4    399596
+2026Q1    253212
+2026Q2    129163
+2026Q3     53088
+2026Q4      4636
+Freq: Q-DEC
+
+ALL TXNS PER CUSTOMER
+count    50000.0
+mean        21.0
+std          0.2
+min         20.0
+25%         21.0
+50%         21.0
+75%         21.0
+max         21.0
+
+CUSTOMER-INITIATED TXNS PER CUSTOMER
+count    50000.0
+mean        17.5
+std          3.5
+min         13.0
+25%         14.0
+50%         17.0
+75%         21.0
+max         21.0
+
+MAX GAP (days) between a customer's own transactions
+count    50000.0
+mean        25.1
+std         25.9
+min          0.0
+25%          8.0
+50%         16.0
+75%         32.0
+max        113.0
+customers with any gap > 90 days: 5.3 %
+customers whose last customer-initiated txn is > 90 days before data end: 80.4 %
+customers whose last customer-initiated txn is > 180 days before data end: 60.6 %
+
+CANDIDATE LABEL: active in prior 180 days, then no customer-initiated txn in next 90 days
+snapshot 2026-08-01: eligible 29544, quiet next 90d 19851 (67.2%)
+snapshot 2026-05-03: eligible 39451, quiet next 90d 19855 (50.3%)
+
+customer_segment (per customer)
+customer_segment
+Retail       40000
+Trust         2500
+SME           2500
+NGO/NPO       2500
+Corporate     2500
+
+customer_status (per customer)
+customer_status
+Active        30039
+Dormant       10000
+Restricted     9961
+
+account_status (per customer)
+account_status
+Active     30039
+Dormant    10000
+Frozen      9961
+
+kyc_status (per customer)
+kyc_status
+Review Due    16667
+Verified      16667
+Pending       16666
+
+risk_rating (per customer)
+risk_rating
+Medium    16667
+Low       16667
+High      16666
+
+loan_types (per customer, top 8)
+loan_types
+NaN                    37500
+Personal Loan           6667
+Mortgage                4167
+SME Working Capital     1666
+
+card_types (per customer, top 8)
+card_types
+NaN       37500
+Credit    12500
+
+products_held (per customer, top 15)
+products_held
+Digital Banking | Fixed Deposit                             3892
+Digital Banking | Savings Account                           3892
+Call Deposit | Digital Banking                              3892
+Current Account | Digital Banking                           3888
+Digital Banking | Foreign Currency Account                  3884
+Foreign Currency Account                                    1950
+Current Account                                             1945
+Call Deposit                                                1942
+Savings Account                                             1941
+Fixed Deposit                                               1941
+Credit Card | Digital Banking | Savings Account             1122
+Call Deposit | Credit Card | Digital Banking                1121
+Credit Card | Digital Banking | Foreign Currency Account    1109
+Credit Card | Current Account | Digital Banking             1107
+Credit Card | Digital Banking | Fixed Deposit               1094
+
+MAX DISTINCT VALUES PER CUSTOMER (1 = same on every row)
+customer_status    1
+kyc_status         1
+risk_rating        1
+products_held      1
+
+customer_last_transaction equals the real last row date: 17.7 %

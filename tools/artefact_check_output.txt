@@ -1,0 +1,30 @@
+ROWS: 1048575 | CUSTOMERS: 50000 | DATA ENDS: 2026-10-30
+
+SNAPSHOT 2026-02-01  (window ends 2026-05-02)
+eligible customers: 39563
+went quiet in next 90 days: 9918 (25.1%)
+customers whose sequence is finished (no rows after T): 9822
+customers still mid-sequence: 29741; of these went quiet: 96
+finished AND quiet: 9822 | finished but NOT quiet: 0
+  of the 96: next customer-initiated txn comes after the window: 0; no later customer-initiated txn at all: 96
+
+SNAPSHOT 2026-05-03  (window ends 2026-08-01)
+eligible customers: 29544
+went quiet in next 90 days: 9948 (33.7%)
+customers whose sequence is finished (no rows after T): 9754
+customers still mid-sequence: 19790; of these went quiet: 194
+finished AND quiet: 9754 | finished but NOT quiet: 0
+  of the 194: next customer-initiated txn comes after the window: 0; no later customer-initiated txn at all: 194
+
+SNAPSHOT 2026-08-01  (window ends 2026-10-30)
+eligible customers: 19596
+went quiet in next 90 days: 9903 (50.5%)
+customers whose sequence is finished (no rows after T): 9618
+customers still mid-sequence: 9978; of these went quiet: 285
+finished AND quiet: 9618 | finished but NOT quiet: 0
+  of the 285: next customer-initiated txn comes after the window: 0; no later customer-initiated txn at all: 285
+
+HOW TO READ THIS
+If 'still mid-sequence ... went quiet' is 0 or tiny, and 'finished but NOT quiet' is tiny,
+then 'quiet' on this data is essentially 'the customer's history had ended'.
+If the mid-sequence quiet count is large, do NOT add the sentence to section 5.6.

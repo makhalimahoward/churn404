@@ -1,0 +1,340 @@
+"""Churn404 local server. Serves the dashboard and a small JSON API over output/queue.csv.
+Staff actions and case states are saved in a local SQLite database (output/churn404.db).
+
+Run:  python server.py [--out output] [--port 8000]   then open http://127.0.0.1:8000
+Binds to 127.0.0.1 only: nothing leaves this computer. Standard library only.
+"""
+import argparse, csv, json, os, re, sqlite3, time
+import agent_tools
+import local_ai
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+from html import escape
+
+HERE = Path(__file__).resolve().parent
+ap = argparse.ArgumentParser()
+ap.add_argument("--out", default=str(HERE / "output"))
+ap.add_argument("--port", type=int, default=8000)
+args = ap.parse_args()
+OUT = Path(args.out)
+CFG = json.load(open(HERE / "settings.json"))
+STAFF = CFG.get("staff_name", "Relationship manager")
+TYPES = ["save", "warm", "grow", "leave"]
+
+# ---- case rules ----
+# A case is one customer's open item. Only "resolved" counts toward done.
+#   open        no case (default)
+#   follow_up   needs another contact, comes back on follow_up_date
+#   waiting     waiting on the customer, check again on follow_up_date
+#   resolved    closed for a stated reason
+RESOLVE_REASONS = ["Problem fixed", "Customer confirmed they are staying", "Customer asked to leave",
+                   "No response after 3 attempts", "Not eligible", "Other"]
+KEEP_OPEN_REASONS = ["Needs another call", "Waiting on customer", "Other"]
+ACTION_LABEL = {"resolved": "Resolved", "follow_up": "Follow-up booked",
+                "waiting": "Waiting on customer", "open": "Reopened"}
+
+def TODAY():
+    return time.strftime("%Y-%m-%d")
+
+# ---- load the scored queue once ----
+def conv(r):
+    for k in ("rank", "value_score", "days_quiet", "txns_30d", "txns_90d", "history_txns"):
+        r[k] = int(r[k])
+    for k in ("score", "usual_gap_days", "rhythm_ratio"):
+        r[k] = float(r[k])
+    for k in ("eligible", "in_daily_list"):
+        r[k] = r[k] == "True"
+    r["went_quiet"] = int(float(r["went_quiet"])) if r["went_quiet"] not in ("", None) else None
+    return r
+
+with open(OUT / "queue.csv", newline="") as f:
+    Q = sorted((conv(r) for r in csv.DictReader(f)), key=lambda r: r["rank"])
+BY_ID = {r["masked_id"]: r for r in Q}
+BY_TYPE = {t: [r for r in Q if r["type"] == t] for t in TYPES}
+NONLEAVE = [r for r in Q if r["type"] != "leave"]
+META = json.load(open(OUT / "queue_meta.json"))
+TRACE = json.load(open(OUT / "trace.json")) if (OUT / "trace.json").exists() else {}
+COMPARE = json.load(open(OUT / "comparison.json")) if (OUT / "comparison.json").exists() else {}
+HEALTH = json.load(open(OUT / "data_health.json"))
+PARAMS = json.load(open(OUT / "model_params.json")) if (OUT / "model_params.json").exists() else {}
+AI_TOOLS = agent_tools.Tools(Q, TRACE, META, COMPARE, HEALTH, PARAMS)
+LOCAL_MODEL = CFG.get("local_model", "qwen2.5:3b")   # the model Ollama runs on this laptop
+RUNTIME = OUT / "runtime.json"
+LIMIT = CFG["daily_limit"]
+if RUNTIME.exists():
+    LIMIT = json.load(open(RUNTIME)).get("daily_limit", LIMIT)
+
+# ---- local records (schema is Postgres-compatible) ----
+DB = OUT / "churn404.db"
+def db():
+    c = sqlite3.connect(DB)
+    c.row_factory = sqlite3.Row
+    return c
+with db() as c:
+    c.execute("""CREATE TABLE IF NOT EXISTS actions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, masked_id TEXT NOT NULL, type TEXT NOT NULL,
+        action TEXT NOT NULL, outcome TEXT NOT NULL, staff TEXT NOT NULL, created_at TEXT NOT NULL)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS assignments (
+        masked_id TEXT PRIMARY KEY, assignee TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS cases (
+        masked_id TEXT PRIMARY KEY, status TEXT NOT NULL, reason TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '', follow_up_date TEXT, updated_at TEXT NOT NULL, staff TEXT NOT NULL)""")
+
+def cases_map():
+    with db() as c:
+        return {r["masked_id"]: dict(r) for r in c.execute("SELECT * FROM cases")}
+
+def done_ids():
+    """Only resolved cases count as done. A logged call alone does not."""
+    with db() as c:
+        return {r[0] for r in c.execute("SELECT masked_id FROM cases WHERE status='resolved'")}
+
+def is_due(k):
+    return bool(k) and k["status"] in ("follow_up", "waiting") and (k["follow_up_date"] or "") <= TODAY()
+
+def assignee_of(mid):
+    with db() as c:
+        r = c.execute("SELECT assignee FROM assignments WHERE masked_id=?", (mid,)).fetchone()
+    return r["assignee"] if r else ""
+
+def out_row(r, done, cm):
+    k = cm.get(r["masked_id"])
+    d = dict(r)
+    d["done"] = r["masked_id"] in done
+    d["assignee"] = assignee_of(r["masked_id"])
+    d["case"] = {x: k[x] for x in ("status", "reason", "note", "follow_up_date", "updated_at")} if k else None
+    d["due"] = is_due(k)
+    return d
+
+def meta():
+    return {**META, "daily_limit": LIMIT}
+
+def listing(t, limit):
+    return NONLEAVE[:limit] if t == "all" else BY_TYPE[t][:limit]
+
+def api_queue(qs):
+    t = qs.get("type", ["all"])[0]
+    if t != "all" and t not in TYPES:
+        t = "all"
+    done, cm = done_ids(), cases_map()
+    shown = NONLEAVE[:LIMIT]  # the daily list: top N across all contact types
+    counts = {"all": len(Q), **{k: len(v) for k, v in BY_TYPE.items()}}
+    m = {**meta(), "list_size": len(shown),
+         "done_today": sum(r["masked_id"] in done for r in shown),
+         "follow_ups_open": sum(k["status"] in ("follow_up", "waiting") for k in cm.values()),
+         "follow_ups_due": sum(is_due(k) for k in cm.values())}
+    rows = [out_row(r, done, cm) for r in listing(t, LIMIT)]
+    rows.sort(key=lambda d: 0 if d["due"] else 1)  # follow-ups that are due float to the top, rank order otherwise
+    return {"meta": m, "counts": counts, "rows": rows}
+
+def api_customers(qs):
+    s = qs.get("q", [""])[0].strip().lower()
+    done, cm = done_ids(), cases_map()
+    rows = [r for r in Q if not s or s in r["masked_id"]][:100]
+    return {"rows": [out_row(r, done, cm) for r in rows]}
+
+def api_results():
+    done, cm = done_ids(), cases_map()
+    shown = NONLEAVE[:LIMIT]  # today's list
+    bars, to_do = {}, 0
+    for t in ("save", "warm", "grow"):
+        ids = {r["masked_id"] for r in shown if r["type"] == t}
+        d = len(ids & done)
+        bars[t] = {"done": d, "total": len(ids)}
+        to_do += len(ids) - d
+    queue = {}
+    for t in ("save", "warm", "grow"):
+        ids = [r["masked_id"] for r in BY_TYPE[t]]
+        queue[t] = {"total": len(ids),
+                    "resolved": sum(i in done for i in ids),
+                    "follow_up": sum(i in cm and cm[i]["status"] in ("follow_up", "waiting") for i in ids)}
+    return {"closed": sum(r["masked_id"] in done for r in shown), "to_do": to_do, "bars": bars,
+            "queue": queue, "blocked": sum(r["offer_status"] == "blocked" for r in shown)}
+
+def api_actions():
+    with db() as c:
+        rows = [dict(r) for r in c.execute("SELECT * FROM actions ORDER BY id DESC LIMIT 200")]
+    return {"rows": rows}
+
+def save_action(r, body):
+    """Validate and save one contact. Returns (code, body)."""
+    status = str(body.get("status") or "open")
+    reason = str(body.get("reason") or "").strip()[:80]
+    note = str(body.get("note") or "").strip()[:200]
+    fdate = str(body.get("follow_up_date") or "").strip()
+
+    if status not in ACTION_LABEL:
+        return 400, {"error": "unknown status"}
+    if status == "resolved":
+        if reason not in RESOLVE_REASONS:
+            return 400, {"error": "choose a reason to close the case"}
+        fdate = ""
+    elif status in ("follow_up", "waiting"):
+        if reason not in KEEP_OPEN_REASONS:
+            return 400, {"error": "choose what the next step is"}
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", fdate) or fdate < TODAY():
+            return 400, {"error": "pick a follow-up date from today onwards"}
+    else:  # reopen
+        reason, note, fdate = "", "", ""
+    if reason == "Other" and not note:
+        return 400, {"error": "type what happened"}
+
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    with db() as c:
+        if status == "open":
+            c.execute("DELETE FROM cases WHERE masked_id=?", (r["masked_id"],))
+        else:
+            c.execute("""INSERT INTO cases (masked_id,status,reason,note,follow_up_date,updated_at,staff)
+                         VALUES (?,?,?,?,?,?,?)
+                         ON CONFLICT(masked_id) DO UPDATE SET status=excluded.status, reason=excluded.reason,
+                         note=excluded.note, follow_up_date=excluded.follow_up_date,
+                         updated_at=excluded.updated_at, staff=excluded.staff""",
+                      (r["masked_id"], status, reason, note, fdate or None, now, STAFF))
+        outcome = (reason + (f": {note}" if note else "")) or "Reopened"
+        c.execute("INSERT INTO actions (masked_id,type,action,outcome,staff,created_at) VALUES (?,?,?,?,?,?)",
+                  (r["masked_id"], r["type"], ACTION_LABEL[status], outcome, STAFF, now))
+    return 200, {"ok": True, "status": status}
+
+def build_eod_html():
+    """A printable end-of-day summary for today's list. Masked IDs only."""
+    done, cm = done_ids(), cases_map()
+    shown = NONLEAVE[:LIMIT]
+    today = TODAY()
+    label = {"save": "Save now", "warm": "Keep warm", "grow": "Grow", "leave": "Leave alone"}
+    closed = [r for r in shown if r["masked_id"] in done]
+    still_open = [r for r in shown if r["masked_id"] not in done]
+    blocked = [r for r in shown if r["offer_status"] == "blocked"]
+    fups = sorted(((m, k) for m, k in cm.items() if k["status"] in ("follow_up", "waiting")),
+                  key=lambda x: x[1]["follow_up_date"] or "")
+    due = [(m, k) for m, k in fups if (k["follow_up_date"] or "") <= today]
+    coming = [(m, k) for m, k in fups if (k["follow_up_date"] or "") > today]
+    with db() as c:
+        logged = c.execute("SELECT COUNT(*) FROM actions WHERE created_at LIKE ?", (today + "%",)).fetchone()[0]
+    E = lambda x: escape(str(x))
+    note = lambda k: f" · {E(k['note'])}" if k["note"] else ""
+    def ul(items, empty):
+        return ("<ul>" + "".join(f"<li>{i}</li>" for i in items) + "</ul>") if items else f'<p class="empty">{empty}</p>'
+    def fup_item(m, k):
+        kind = "Waiting on customer" if k["status"] == "waiting" else "Follow-up"
+        return f"<b>{E(m)}</b> · {E(k['follow_up_date'])} · {kind}{note(k)}"
+    stats = [("Closed today", len(closed)), ("Still open", len(still_open)),
+             ("Due now or overdue", len(due)), ("Coming up", len(coming)),
+             ("Offers blocked", len(blocked)), ("Logged today", logged)]
+    stat_html = "".join(f'<div class="stat"><b>{n}</b>{E(t)}</div>' for t, n in stats)
+    parts = [
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>End of day report</title><style>"
+        "body{font-family:system-ui,sans-serif;max-width:760px;margin:32px auto;padding:0 20px;color:#1b2a4a}"
+        "h1{font-weight:500;margin:0 0 4px}h2{font-size:15px;margin:26px 0 8px;color:#0b559f;font-weight:500}"
+        ".stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px}"
+        ".stat{border:1px solid #d6e0ee;border-radius:10px;padding:12px;font-size:13px;color:#4a5a72}"
+        ".stat b{display:block;font-size:24px;color:#1b2a4a;font-weight:600}"
+        "ul{padding-left:18px;font-size:14px;line-height:1.75;margin:0}"
+        ".muted{color:#6b7a90;font-size:13px}.empty{color:#6b7a90;font-size:14px;margin:0}"
+        "button{margin-top:12px;padding:8px 14px;border:0;border-radius:10px;background:#0b559f;color:#fff;font:inherit;font-size:13px;cursor:pointer}"
+        "@media print{button{display:none}body{margin:0}}"
+        "</style></head><body>",
+        f"<h1>End of day report</h1><p class='muted'>{E(today)} · today's list · masked IDs only · made at {time.strftime('%H:%M')}</p>",
+        "<button onclick='window.print()'>Print or save as PDF</button>",
+        f"<div class='stats'>{stat_html}</div>",
+        "<h2>Due now or overdue</h2>", ul([fup_item(m, k) for m, k in due], "Nothing due."),
+        "<h2>Closed today</h2>",
+        ul([f"<b>{E(r['masked_id'])}</b> · {label[r['type']]} · {E(cm[r['masked_id']]['reason'])}{note(cm[r['masked_id']])}" for r in closed],
+           "Nothing closed yet."),
+        "<h2>Still open on today's list</h2>",
+        ul([f"<b>{E(r['masked_id'])}</b> · {label[r['type']]}" for r in still_open], "Everything on today's list is closed."),
+        "<h2>Coming up</h2>", ul([fup_item(m, k) for m, k in coming], "No follow-ups scheduled after today."),
+        "<h2>Offers blocked (service only)</h2>",
+        ul([f"<b>{E(r['masked_id'])}</b> · {E(r['blocked_reason'] or 'offer blocked')}" for r in blocked],
+           "No blocked offers on today's list."),
+        "<p class='muted' style='margin-top:28px'>Every closed contact is recorded in the action log.</p></body></html>",
+    ]
+    return "".join(parts).encode()
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def send(self, code, body, ctype="application/json"):
+        b = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype + ("; charset=utf-8" if "text" in ctype else ""))
+        self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers(); self.wfile.write(b)
+
+    def do_GET(self):
+        u = urlparse(self.path); qs = parse_qs(u.query); p = u.path
+        try:
+            if p in ("/", "/index.html"):
+                return self.send(200, (HERE / "index.html").read_bytes(), "text/html")
+            if p.startswith("/static/"):
+                f = HERE / "static" / p.rsplit("/", 1)[-1]
+                if f.is_file():
+                    ct = {"css": "text/css", "woff2": "font/woff2"}.get(f.suffix[1:], "application/octet-stream")
+                    return self.send(200, f.read_bytes(), ct)
+                return self.send(404, {"error": "not found"})
+            if p.startswith("/charts/"):
+                name = p.rsplit("/", 1)[-1]
+                f = OUT / "charts" / name
+                if re.fullmatch(r"[0-9a-f]{8}_(timeline|contrib)\.svg", name) and f.exists():
+                    return self.send(200, f.read_bytes(), "image/svg+xml")
+                return self.send(404, {"error": "not found"})
+            if p == "/api/report/eod": return self.send(200, build_eod_html(), "text/html")
+            if p == "/api/queue": return self.send(200, api_queue(qs))
+            if p == "/api/customers": return self.send(200, api_customers(qs))
+            if p.startswith("/api/customer/"):
+                r = BY_ID.get(p.rsplit("/", 1)[1])
+                return self.send(200, {"row": out_row(r, done_ids(), cases_map()) if r else None})
+            if p.startswith("/api/trace/"):
+                return self.send(200, {"trace": TRACE.get(p.rsplit("/", 1)[1])})
+            if p == "/api/comparison": return self.send(200, COMPARE)
+            if p == "/api/results": return self.send(200, api_results())
+            if p == "/api/actions": return self.send(200, api_actions())
+            if p == "/api/health": return self.send(200, {**HEALTH, "meta": meta()})
+            if p == "/api/settings": return self.send(200, {"daily_limit": LIMIT})
+            if p == "/api/agent/status":
+                return self.send(200, {"ready": True, "model": LOCAL_MODEL})
+        except Exception as e:
+            return self.send(500, {"error": str(e)})
+        self.send(404, {"error": "not found"})
+
+    def do_POST(self):
+        global LIMIT
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            if self.path == "/api/action":
+                r = BY_ID.get(body.get("masked_id"))
+                if not r or r["type"] == "leave":
+                    return self.send(400, {"error": "unknown customer or no contact needed"})
+                code, res = save_action(r, body)
+                return self.send(code, res)
+            if self.path == "/api/agent":
+                try:
+                    res = local_ai.answer(AI_TOOLS, body.get("messages") or [], body.get("open_id"), LOCAL_MODEL)
+                except Exception as e:
+                    return self.send(200, {"error": f"The assistant hit a problem: {e}"})
+                return self.send(200, res)
+            if self.path == "/api/assign":
+                r = BY_ID.get(body.get("masked_id"))
+                if not r or r["type"] == "leave":
+                    return self.send(400, {"error": "unknown customer or no contact needed"})
+                name = str(body.get("assignee") or STAFF)[:60]
+                with db() as c:
+                    c.execute("INSERT INTO assignments (masked_id,assignee,updated_at) VALUES (?,?,?) "
+                              "ON CONFLICT(masked_id) DO UPDATE SET assignee=excluded.assignee, updated_at=excluded.updated_at",
+                              (r["masked_id"], name, time.strftime("%Y-%m-%d %H:%M:%S")))
+                return self.send(200, {"ok": True, "assignee": name})
+            if self.path == "/api/settings":
+                n = int(body.get("daily_limit", LIMIT))
+                if not 5 <= n <= 200:
+                    return self.send(400, {"error": "daily_limit must be 5 to 200"})
+                LIMIT = n
+                RUNTIME.write_text(json.dumps({"daily_limit": LIMIT}))
+                return self.send(200, {"daily_limit": LIMIT})
+        except Exception as e:
+            return self.send(500, {"error": str(e)})
+        self.send(404, {"error": "not found"})
+
+if __name__ == "__main__":
+    print(f"Churn404 on http://127.0.0.1:{args.port}  ({len(Q):,} customers, {META['label']}, daily limit {LIMIT})")
+    ThreadingHTTPServer(("127.0.0.1", args.port), H).serve_forever()

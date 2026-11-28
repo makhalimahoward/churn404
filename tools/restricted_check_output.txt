@@ -1,0 +1,63 @@
+RESTRICTED vs ACTIVE CHECK (test date 2026-08-01, same model and flag rule as model2.py)
+Active: 14724 customers | Restricted: 4872 customers | flag cut-off score: 0.9950
+
+1. IS THE GAP REAL OR CHANCE? (flagged = top 20% of scores)
+flag rate: Restricted 0.134 | Active 0.222 | difference -0.087 | z = -13.2 | p = 8.2e-40
+quiet rate: Restricted 0.525 | Active 0.499 | difference +0.026 | z = 3.1 | p = 0.0019
+(p below 0.05 means the difference is very unlikely to be chance.)
+
+2. AVERAGE MEASURES BY GROUP (what the model actually sees)
+status          Active  Restricted
+recency         26.848      29.825
+n30              1.101       0.822
+n60              2.555       1.907
+n90              4.406       3.325
+usd90         4430.994    3338.775
+trend           -0.552      -0.429
+mean_gap        15.998      20.498
+rhythm_ratio     2.100       1.727
+n_total         17.240      12.912
+y                0.499       0.525
+score            0.364       0.320
+
+MEDIANS
+status          Active  Restricted
+recency         14.000      22.000
+n30              1.000       1.000
+n60              3.000       2.000
+n90              5.000       4.000
+usd90         4587.205    3449.755
+trend           -0.500      -0.500
+mean_gap        15.462      20.667
+rhythm_ratio     0.866       1.008
+n_total         18.000      14.000
+
+3. WHICH MEASURES EXPLAIN THE SCORE GAP?
+contribution = model weight x (Restricted average - Active average), on standardised measures.
+A negative number pulls Restricted scores down; the biggest numbers explain the gap.
+              weight  std_difference  contribution
+mean_gap      -2.785           0.692        -1.926
+n90            1.595          -0.253        -0.403
+rhythm_ratio   7.604          -0.026        -0.201
+trend         -1.945           0.053        -0.103
+usd90          0.111          -0.250        -0.028
+n30           -0.545          -0.203         0.110
+recency        2.195           0.133         0.293
+n60           -1.427          -0.243         0.347
+total pull on the score (log-odds): -1.911
+
+4. FLAG RATE BY GROUP WITHIN HISTORY-LENGTH BANDS (like with like)
+history  active_n  restricted_n  active_flag  restricted_flag  active_quiet  restricted_quiet
+  short      3291          3241        0.072            0.073         0.284             0.285
+ medium      4901          1631        0.078            0.256         0.316             1.000
+   long      6532             0        0.405              NaN         0.744               NaN
+(If the two flag rates are close inside each band, the gap comes from different history lengths.)
+
+5. RANKING QUALITY BY GROUP
+Active: ROC-AUC 0.929
+Restricted: ROC-AUC 0.920
+
+6. SAME CHECK ON EARLIER DATES (model was trained on these, so treat as a rough look)
+      date  active_flag  restricted_flag  active_quiet  restricted_quiet
+2026-02-01        0.201            0.197         0.250             0.254
+2026-05-03        0.208            0.176         0.337             0.335

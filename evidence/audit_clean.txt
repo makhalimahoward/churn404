@@ -1,0 +1,310 @@
+ROWS, COLUMNS: (1048575, 64)
+FULLY DUPLICATE ROWS: 0
+
+COLUMNS (name | dtype | % missing | distinct values)
+Date | object | 0.0% | 1490
+Account ID | int64 | 0.0% | 98475
+Customer ID | int64 | 0.0% | 50000
+Transaction ID | object | 0.0% | 1048575
+Branch ID | int64 | 0.0% | 6
+Email | object | 0.0% | 226
+Type | object | 0.0% | 6
+Amount (USD) | float64 | 0.0% | 24875
+Status | object | 0.0% | 1
+dr_cr_indicator | object | 0.0% | 2
+currency | object | 0.0% | 5
+amount | float64 | 0.0% | 577337
+exchange_rate_per_usd | float64 | 0.0% | 505
+channel | object | 0.0% | 7
+merchant_id | object | 66.7% | 250
+balance_after | float64 | 0.0% | 1048575
+transaction_date | object | 0.0% | 520125
+legal_name | object | 0.0% | 802
+customer_segment | object | 0.0% | 5
+gender | object | 20.0% | 2
+date_of_birth_or_establishment | object | 0.0% | 18257
+national_id_or_registration | object | 0.0% | 50000
+city | object | 0.0% | 6
+province | object | 0.0% | 5
+onboarding_date | object | 0.0% | 9
+risk_rating | object | 0.0% | 3
+kyc_status | object | 0.0% | 3
+estimated_monthly_income_usd | int64 | 0.0% | 9650
+customer_status | object | 0.0% | 3
+account_customer_id | int64 | 0.0% | 50000
+account_home_branch_id | int64 | 0.0% | 6
+account_type | object | 0.0% | 5
+account_currency | object | 0.0% | 5
+account_opened_date | object | 0.0% | 7
+account_status | object | 0.0% | 3
+account_current_balance | object | 0.0% | 95563
+account_interest_rate_pct | float64 | 0.0% | 501
+account_digital_enabled_flag | object | 0.0% | 2
+branch_name | object | 0.0% | 6
+branch_city | object | 0.0% | 6
+branch_province | object | 0.0% | 5
+branch_opened_date | object | 0.0% | 6
+branch_status | object | 0.0% | 1
+merchant_name | object | 66.7% | 15
+merchant_category | object | 66.7% | 3
+merchant_city | object | 66.7% | 3
+merchant_province | object | 66.7% | 3
+merchant_segment | object | 66.7% | 1
+merchant_status | object | 66.7% | 1
+rate_date | object | 0.0% | 1490
+units_per_usd_mid_rate | float64 | 0.0% | 505
+units_per_usd_sell_rate | float64 | 0.0% | 505
+rate_source | object | 0.0% | 1
+service_reasons | object | 0.0% | 24
+last_service_interaction | object | 0.0% | 48393
+products_held | object | 0.0% | 50
+loan_types | object | 75.0% | 3
+card_types | object | 75.0% | 1
+card_schemes | object | 75.0% | 1
+last_digital_session | object | 33.3% | 65230
+digital_channels_used | object | 33.3% | 2
+customer_currencies | object | 0.0% | 5
+customer_last_transaction | object | 0.0% | 48401
+
+SMALL-CATEGORY COLUMNS (values and counts)
+
+Type
+Type
+SERVICE FEE       174763
+FOREX_PURCHASE    174763
+CASH_DEPOSIT      174763
+POS_PURCHASE      174762
+ATM_WITHDRAWAL    174762
+BILL_PAYMENT      174762
+
+dr_cr_indicator
+dr_cr_indicator
+DR    873812
+CR    174763
+
+currency
+currency
+EUR    209715
+ZAR    209715
+USD    209715
+GBP    209715
+ZWG    209715
+
+channel
+channel
+ATM                 149799
+Branch              149796
+POS                 149796
+Internet Banking    149796
+API                 149796
+USSD                149796
+
+customer_segment
+customer_segment
+Retail       838871
+SME           52430
+Corporate     52429
+NGO/NPO       52424
+Trust         52421
+
+gender
+gender
+Male      419843
+Female    419028
+NaN       209704
+
+city
+city
+Gweru          174776
+Masvingo       174776
+Chitungwiza    174757
+Harare         174756
+Mutare         174755
+Bulawayo       174755
+
+province
+province
+Harare        349513
+Masvingo      174776
+Midlands      174776
+Manicaland    174755
+Bulawayo      174755
+
+onboarding_date
+onboarding_date
+1/3/2018    116517
+1/3/2017    116517
+1/3/2016    116515
+1/3/2015    116515
+1/3/2014    116515
+1/3/2019    116501
+1/3/2021    116500
+1/3/2020    116499
+1/3/2022    116496
+
+risk_rating
+risk_rating
+Medium    349532
+Low       349531
+High      349512
+
+kyc_status
+kyc_status
+Review Due    349532
+Verified      349531
+Pending       349512
+
+customer_status
+customer_status
+Active        629939
+Dormant       209724
+Restricted    208912
+
+account_type
+account_type
+Fixed Deposit       209715
+Foreign Currency    209715
+Call Deposit        209715
+Savings             209715
+Current             209715
+
+account_currency
+account_currency
+EUR    209715
+GBP    209715
+ZAR    209715
+ZWG    209715
+USD    209715
+
+account_opened_date
+account_opened_date
+15/1/2016    880769
+15/1/2017    151772
+15/1/2018     11237
+15/1/2019      2186
+15/1/2020      1603
+15/1/2021       950
+15/1/2022        58
+
+account_status
+account_status
+Active     629939
+Dormant    209724
+Frozen     208912
+
+account_digital_enabled_flag
+account_digital_enabled_flag
+Y    699043
+N    349532
+
+branch_city
+branch_city
+Chitungwiza    174769
+Masvingo       174767
+Mutare         174766
+Gweru          174765
+Bulawayo       174754
+Harare         174754
+
+branch_province
+branch_province
+Harare        349523
+Masvingo      174767
+Manicaland    174766
+Midlands      174765
+Bulawayo      174754
+
+branch_opened_date
+branch_opened_date
+1/1/2008    174769
+1/1/2017    174767
+1/1/2005    174766
+1/1/2011    174765
+1/1/2013    174754
+1/1/2010    174754
+
+merchant_category
+merchant_category
+NaN                   699051
+Education             116512
+Telecommunications    116512
+Fuel                  116500
+
+merchant_city
+merchant_city
+NaN         699051
+Masvingo    116518
+Mutare      116503
+Harare      116503
+
+merchant_province
+merchant_province
+NaN           699051
+Masvingo      116518
+Manicaland    116503
+Harare        116503
+
+service_reasons
+service_reasons
+Fee complaint                       43691
+Account balance enquiry             43691
+Account statement request           43691
+Account opening enquiry             43691
+Account closure request             43691
+Dormant account reactivation        43691
+KYC document update                 43691
+Contact details update              43691
+Card activation assistance          43691
+Lost or stolen card report          43691
+Card replacement request            43691
+Card PIN reset                      43691
+Card transaction dispute            43691
+ATM cash withdrawal query           43691
+Cash deposit query                  43691
+Transfer status enquiry             43690
+Payment reversal request            43690
+Bill payment assistance             43690
+Foreign exchange rate enquiry       43690
+Foreign currency account enquiry    43690
+Loan application enquiry            43690
+Loan repayment enquiry              43690
+Internet banking password reset     43690
+
+loan_types
+loan_types
+NaN                    786431
+Personal Loan          139819
+Mortgage                87389
+SME Working Capital     34936
+
+digital_channels_used
+digital_channels_used
+NaN                  349532
+Internet Banking     349490
+
+customer_currencies
+customer_currencies
+EUR    209715
+GBP    209715
+ZAR    209715
+ZWG    209715
+USD    209715
+
+DATE-LIKE COLUMNS (earliest, latest, % parseable)
+Date: 2022-01-10 00:00:00 to 2026-12-10 00:00:00 (41%)
+transaction_date: 2022-01-10 00:19:00 to 2026-12-10 23:54:00 (41%)
+date_of_birth_or_establishment: 1950-06-15 00:00:00 to 2015-01-12 00:00:00 (100%)
+onboarding_date: 2014-01-03 00:00:00 to 2022-01-03 00:00:00 (100%)
+account_opened_date: 2016-01-15 00:00:00 to 2022-01-15 00:00:00 (100%)
+branch_opened_date: 2005-01-01 00:00:00 to 2017-01-01 00:00:00 (100%)
+rate_date: 2022-01-10 00:00:00 to 2026-12-10 00:00:00 (41%)
+
+NUMERIC COLUMNS (min | median | max)
+Amount (USD): 10.01 | 1005.05 | 1999.93
+amount: 8.12 | 1461.09 | 64312.6
+exchange_rate_per_usd: 0.78605 | 1.0 | 32.16
+balance_after: 100.13 | 33874.95 | 75099.81
+estimated_monthly_income_usd: 350 | 5174.0 | 9999
+account_interest_rate_pct: 0.0 | 2.49 | 5.0
+units_per_usd_mid_rate: 0.78605 | 1.0 | 32.16
+units_per_usd_sell_rate: 0.795483 | 1.012 | 32.54592
