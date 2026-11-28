@@ -103,9 +103,9 @@
             <div class="filters">
                 <label class="search"><i class="ri-search-line"></i><input id="aq" type="search"
                         placeholder="Search who, target or detail"></label>
-                <select id="aAction">
-                    <option value="">All actions</option>
-                </select>
+                <span class="sel"><select id="aAction">
+                        <option value="">All actions</option>
+                    </select><i class="ri-arrow-down-s-line" aria-hidden="true"></i></span>
                 <a class="btn btn-ghost" id="aCsv" href="/api/admin/audit?format=csv&amp;limit=5000"><i
                         class="ri-download-2-line"></i>CSV</a>
             </div>
@@ -116,12 +116,19 @@
     </div>
 
     <!-- ========== Assistant: ask questions, and give instructions that need your Confirm ========== -->
-    <button class="ai-fab" id="aiFab" type="button" aria-label="Open the assistant" aria-expanded="false"
-        aria-controls="aiPanel"><i class="ri-sparkling-2-fill"></i></button>
-    <section class="ai-panel" id="aiPanel" role="dialog" aria-label="Assistant" hidden>
+    <div class="ai-dock">
+        <div class="ai-bubble" id="aiBubble" role="status" hidden>
+            <button class="ai-bubble-t" id="aiBubbleT" type="button"><span></span></button>
+        </div>
+        <span class="ai-dots" id="aiDots" aria-hidden="true" hidden><b></b><b></b></span>
+        <button class="ai-fab" id="aiFab" type="button" aria-label="Open Abby" aria-expanded="false"
+            aria-controls="aiPanel"><i class="ri-sparkling-2-fill"></i></button>
+        <span class="ai-shadow" aria-hidden="true"></span>
+    </div>
+    <section class="ai-panel" id="aiPanel" role="dialog" aria-label="Abby, your assistant" hidden>
         <header class="ai-head">
             <span class="ai-mark"><i class="ri-sparkling-2-fill"></i></span>
-            <div><b>Assistant</b><small>Asks you before it changes anything</small></div>
+            <div><b>Abby</b><small>Asks you before it changes anything</small></div>
             <button id="aiClear" type="button" title="New chat" aria-label="New chat"><i
                     class="ri-refresh-line"></i></button>
             <button id="aiClose" type="button" title="Close" aria-label="Close"><i class="ri-close-line"></i></button>

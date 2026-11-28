@@ -36,14 +36,14 @@
     );
   const roleLabel = (v) => (ROLES.find((r) => r[0] === v) || [, ""])[1];
   const select = (cls, items, selected, disabled = false) =>
-    `<select class="${cls}"${disabled ? " disabled" : ""}>` +
+    `<span class="sel"><select class="${cls}"${disabled ? " disabled" : ""}>` +
     items
       .map(
         ([v, l]) =>
           `<option value="${esc(v)}"${v === selected ? " selected" : ""}>${esc(l)}</option>`,
       )
       .join("") +
-    `</select>`;
+    `</select><i class="ri-arrow-down-s-line" aria-hidden="true"></i></span>`;
   const when = (t) => {
     // "2026-11-28 14:05:00" -> "14:05" today, "26 Nov" otherwise
     if (!t) return "Never";
@@ -329,6 +329,7 @@
     OV = o;
     tiles(o);
     attention(o);
+    nudgeUpdate(o);
     health(o.health);
     const nav = $("#navPending");
     nav.hidden = !o.pending;
@@ -394,6 +395,46 @@
   });
   $("#aAction").addEventListener("change", () =>
     loadAudit().catch((e) => say(e.message)),
+  );
+
+  // ========== 7.9 Dropdown arrows: flip while a dropdown is open ==========
+  // A native dropdown has no "open" state CSS can see, so we track it here. Delegated, so dropdowns that are
+  // drawn later (Requests, Team) work without any extra code.
+  const setOpen = (sel, on) => sel && sel.classList.toggle("open", on);
+  const closeDrops = (except) =>
+    document
+      .querySelectorAll(".sel.open")
+      .forEach((w) => w !== except && w.classList.remove("open"));
+  // mousedown only closes the OTHER dropdowns. The open/close toggle happens on click, because the browser also
+  // sends a click when an option is chosen or the list is dismissed by clicking the box again. That is what
+  // brings the arrow back, even when the same option is picked again (no change event in that case).
+  document.addEventListener("mousedown", (e) =>
+    closeDrops(e.target.closest(".sel")),
+  );
+  document.addEventListener("click", (e) => {
+    const sel = e.target.closest(".sel");
+    if (sel && e.button === 0 && !sel.querySelector("select").disabled)
+      setOpen(sel, !sel.classList.contains("open"));
+  });
+  document.addEventListener("input", (e) =>
+    setOpen(e.target.closest && e.target.closest(".sel"), false),
+  );
+  document.addEventListener("keydown", (e) => {
+    const sel = e.target.closest && e.target.closest(".sel");
+    if (!sel) return;
+    if (e.key === "Escape" || e.key === "Tab") setOpen(sel, false);
+    else if (
+      e.key === " " ||
+      e.key === "Enter" ||
+      (e.altKey && /^Arrow(Up|Down)$/.test(e.key))
+    )
+      setOpen(sel, !sel.classList.contains("open"));
+  });
+  document.addEventListener("change", (e) =>
+    setOpen(e.target.closest && e.target.closest(".sel"), false),
+  );
+  document.addEventListener("focusout", (e) =>
+    setOpen(e.target.closest && e.target.closest(".sel"), false),
   );
 
   // ========== 8.0 Actions: approve, reject, save, disable, reinstate, end session ==========
@@ -520,7 +561,7 @@
     aiAdd(
       "ai-m a",
       fmt(
-        "Hi. Ask me about access, or tell me what to do, for example **approve Tinashe**. I will ask you to confirm before anything changes.",
+        "Hi, I'm **Abby**. Ask me about access, or tell me what to do, for example **approve Tinashe**. I will ask you to confirm before anything changes.",
       ),
     );
     aiChips(AI_START);
@@ -561,10 +602,7 @@
     $("#aiPanel").hidden = !on;
     fab.classList.toggle("open", on);
     fab.setAttribute("aria-expanded", String(on));
-    fab.setAttribute(
-      "aria-label",
-      on ? "Close the assistant" : "Open the assistant",
-    );
+    fab.setAttribute("aria-label", on ? "Close Abby" : "Open Abby");
     fab.querySelector("i").className = on
       ? "ri-close-line"
       : "ri-sparkling-2-fill";
@@ -632,6 +670,273 @@
     }
   });
 
+  // ========== 8.8 Assistant nudges: a speech bubble above the button ==========
+  // Built from the same live numbers as "Needs attention". It only ever opens the chat;
+  // any change still goes through the Confirm card.
+  const nudgeUI = {
+    box: $("#aiBubble"),
+    text: $("#aiBubbleT span"),
+  };
+  const nudge = {
+    list: [],
+    seen: new Set(),
+    known: new Set(),
+    now: null,
+    timer: null,
+    muted: false,
+    first: false,
+    offT: null,
+    round: 0,
+  };
+  const SHOW_MS = 7000,
+    REST_MS = 3500,
+    LOOP_MS = 14000; // pause between rounds of messages
+
+  // Abby talks like a person: several ways to say each thing (she rotates them each round),
+  // and a message can be two bubbles in a row, like a real chat.
+  function nudgesFrom(o) {
+    const L = [],
+      me = ((ME && ME.name) || "").split(" ")[0],
+      n = (k, v, ask, urgent = false) => L.push({ k, v, ask, urgent }),
+      nm = (x) =>
+        String(x).length > 24 ? String(x).slice(0, 23) + "…" : String(x),
+      s = (c, one, many) => (c > 1 ? many : one);
+    if (!introDone()) {
+      n("intro1", ["Hi, I'm Abby! {ri-sparkling-2-fill}"]);
+      n("intro2", [
+        "I keep an eye on access and security here. Click me any time you want to ask something.",
+      ]);
+      L.forEach((x) => (x.intro = true));
+    }
+    if (o.pending) {
+      const p = o.pending;
+      n(
+        "pending:" + p,
+        [
+          [
+            `Hey${me ? " " + me : ""}, ${s(p, "someone is", p + " people are")} waiting for you to let them in! {ri-user-add-line}`,
+            "Want me to show you who? {ri-eye-line}",
+          ],
+          `Psst {ri-eye-line} ${s(p, "there's a person", p + " people")} at the door. Shall we have a look together?`,
+          `Quick one: ${s(p, "there's an access request", "there are " + p + " access requests")} waiting on you. I can pull ${s(p, "it", "them")} up if you like {ri-emotion-happy-line}`,
+        ],
+        "what's pending?",
+        true,
+      );
+    }
+    if (o.failed_24h >= 5) {
+      const f = o.failed_24h;
+      n(
+        "failed:" + f,
+        [
+          [
+            "Okay, this one caught my eye {ri-eye-line}",
+            `There have been ${f} failed sign-ins in the last day. Could be a forgotten password, could be someone guessing {ri-question-line}`,
+          ],
+          `Heads up! ${f} sign-ins have failed in the last day. Want me to show you what happened? {ri-error-warning-line}`,
+          [
+            `${f} failed sign-ins in the last day {ri-emotion-normal-line}`,
+            "Probably fat fingers, but I'd still take a look. Shall I pull up the activity?",
+          ],
+        ],
+        "recent activity",
+        true,
+      );
+    }
+    if (o.denied_24h) {
+      const d = o.denied_24h;
+      n(
+        "denied:" + d,
+        [
+          [
+            `The system stopped ${s(d, "someone", d + " attempts")} from opening a page outside their role.`,
+            "Nothing got through! Curious who it was? {ri-search-eye-line}",
+          ],
+          `FYI, ${s(d, "one person tried", d + " attempts were made")} to open a page they're not allowed to. It was blocked. Want the details? {ri-shield-check-line}`,
+        ],
+        "recent activity",
+      );
+    }
+    (o.dormant || []).forEach((u) =>
+      n(
+        "dormant:" + u.id,
+        [
+          `${nm(u.name)} hasn't signed in for ${o.dormant_days}+ days. Do they still need their account? {ri-zzz-line}`,
+          [
+            `Hey, ${nm(u.name)} has gone quiet {ri-zzz-line}`,
+            "If they've moved on, it's safer to switch the account off. Want a hand? {ri-thumb-up-line}",
+          ],
+        ],
+        "give me a summary",
+      ),
+    );
+    if (!o.health.last_backup)
+      n(
+        "backup",
+        [
+          [
+            "Small thing, but I can't find a backup of the records {ri-database-2-line}",
+            "Worth copying the database into the backups folder before something goes wrong.",
+          ],
+          "Friendly reminder: there's no backup of the records yet. Future you will be grateful. {ri-emotion-happy-line}",
+        ],
+        "give me a summary",
+      );
+    if (o.admins < 2)
+      n(
+        "admins",
+        [
+          "You're the only IT Administrator right now. If you ever get locked out, nobody can step in. Maybe add a second one for cover? {ri-team-line}",
+          [
+            "Just thinking out loud {ri-lightbulb-line}",
+            "a second IT Administrator would give you cover when you're away. Worth a thought?",
+          ],
+        ],
+        "give me a summary",
+      );
+    return L;
+  }
+
+  // pop in / pop out: the class restarts the cartoon animation each time
+  function bubbleOn() {
+    clearTimeout(nudge.offT);
+    const parts = [nudgeUI.box, $("#aiDots")];
+    parts.forEach((p) => {
+      p.classList.remove("out", "pop");
+      p.hidden = false;
+    });
+    void nudgeUI.box.offsetWidth; // restart the animations
+    parts.forEach((p) => p.classList.add("pop"));
+    const dock = nudgeUI.box.parentElement;
+    dock.classList.add("talk"); // Abby does a happy squash
+    setTimeout(() => dock.classList.remove("talk"), 600);
+  }
+  function bubbleOff() {
+    const b = nudgeUI.box;
+    if (b.hidden) return;
+    const parts = [b, $("#aiDots")];
+    parts.forEach((p) => {
+      p.classList.remove("pop");
+      p.classList.add("out");
+    });
+    clearTimeout(nudge.offT);
+    nudge.offT = setTimeout(() => parts.forEach((p) => (p.hidden = true)), 230);
+  }
+  // true: Abby says hello once per browser session. false: every time the page loads.
+  const INTRO_ONCE_PER_SESSION = false;
+  let metAbby = false;
+  const introDone = () => {
+    if (metAbby) return true;
+    if (!INTRO_ONCE_PER_SESSION) return false;
+    try {
+      return sessionStorage.getItem("abby-met") === "1";
+    } catch {
+      return false;
+    }
+  };
+  const markIntro = () => {
+    metAbby = true;
+    if (!INTRO_ONCE_PER_SESSION) return;
+    try {
+      sessionStorage.setItem("abby-met", "1");
+    } catch {}
+  };
+
+  function nudgeHide(mute = false) {
+    clearTimeout(nudge.timer);
+    nudge.timer = null;
+    if (nudge.now && nudge.now.intro) markIntro();
+    bubbleOff();
+    nudge.now = null;
+    if (mute) nudge.muted = true; // X: stay quiet until something new happens
+  }
+
+  // reading time grows with the length of the bubble: about 4.5 s for a short line,
+  // about 11 s for a long one. Raise READ_PER_CHAR to give people longer.
+  const READ_BASE = 1800,
+    READ_PER_CHAR = 80,
+    READ_MIN = 4500,
+    READ_MAX = 16000;
+  const readMs = (t) =>
+    Math.min(
+      READ_MAX,
+      Math.max(
+        READ_MIN,
+        READ_BASE + t.replace(/\{[^}]*\}/g, "").length * READ_PER_CHAR,
+      ),
+    );
+
+  function nudgeStep() {
+    clearTimeout(nudge.timer);
+    nudge.timer = null;
+    if (nudge.muted || !$("#aiPanel").hidden || document.hidden) return;
+    // the intro is only ever said once; everything else loops for as long as it is true
+    const pool = nudge.list.filter((x) => !x.intro || !introDone());
+    if (!pool.length) return nudgeHide();
+    const next = pool.find((x) => !nudge.seen.has(x.k));
+    if (!next) {
+      // a full round is done: wait a little, then start again with fresh wording
+      nudge.seen.clear();
+      nudge.round++;
+      nudge.timer = setTimeout(nudgeStep, LOOP_MS);
+      return;
+    }
+    nudge.seen.add(next.k);
+    const parts = [].concat(next.v[nudge.round % next.v.length]);
+    const say = (i) => {
+      if (!nudge.list.some((x) => x.k === next.k)) return nudgeStep(); // fixed meanwhile
+      const last = i === parts.length - 1;
+      nudge.now = next;
+      nudgeUI.text.innerHTML = esc(parts[i]).replace(
+        /\{(ri-[a-z0-9-]+)\}/g,
+        '<i class="$1" aria-hidden="true"></i>',
+      ); // escaped first: names are never read as HTML
+      nudgeUI.box.classList.toggle("high", next.urgent);
+      bubbleOn();
+      nudge.timer = setTimeout(() => {
+        if (last && next.k === "intro2") markIntro(); // she has said hello
+        bubbleOff();
+        nudge.now = null;
+        nudge.timer = setTimeout(
+          last ? nudgeStep : () => say(i + 1),
+          last ? REST_MS : 900,
+        );
+      }, readMs(parts[i]));
+    };
+    say(0);
+  }
+
+  function nudgeUpdate(o) {
+    // urgent first, then the rest in their usual order
+    nudge.list = nudgesFrom(o).sort(
+      (a, b) => !!b.intro - !!a.intro || b.urgent - a.urgent,
+    ); // hello first, then urgent, then the rest
+    const live = new Set(nudge.list.map((x) => x.k));
+    // a problem that was fixed disappears at once and is forgotten
+    [nudge.seen, nudge.known].forEach((set) =>
+      set.forEach((k) => live.has(k) || set.delete(k)),
+    );
+    if (nudge.now && !live.has(nudge.now.k)) nudgeHide();
+    if (nudge.list.some((x) => !nudge.known.has(x.k))) nudge.muted = false;
+    nudge.list.forEach((x) => nudge.known.add(x.k));
+    if (nudge.now || nudge.timer) return; // already showing, or resting between messages
+    nudge.timer = setTimeout(nudgeStep, nudge.first ? 600 : 2500);
+    nudge.first = true;
+  }
+
+  $("#aiBubbleT").addEventListener("click", () => {
+    const ask = nudge.now && nudge.now.ask;
+    nudgeHide(true);
+    aiOpen(true);
+    if (ask) aiAsk(ask);
+  });
+  $("#aiFab").addEventListener("click", () => {
+    if (!$("#aiPanel").hidden) nudgeHide();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && !nudge.now && !nudge.timer) nudgeStep();
+  });
+
   // ========== 9.0 Theme (same switch and memory as the landing page) ==========
   const root = document.documentElement;
   const setTheme = (th) => {
@@ -666,6 +971,6 @@
       location.replace("/");
     });
     load().catch((err) => say(err.message));
-    setInterval(() => load().catch(() => {}), 30000); // keep the tiles fresh
+    setInterval(() => load().catch(() => {}), 10000); // keep tiles and the assistant bubble fresh
   })();
 })();
