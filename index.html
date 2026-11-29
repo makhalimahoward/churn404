@@ -7,7 +7,7 @@
   <title>Churn404 · BancABC</title>
   <link href="/assets/css/fonts.css" rel="stylesheet">
   <link href="/assets/css/remixicon.css" rel="stylesheet">
-    <link href="/assets/css/neu.css" rel="stylesheet">
+  <link href="/assets/css/neu.css" rel="stylesheet">
   <link href="/assets/css/landing.css" rel="stylesheet">
   <link href="/assets/css/auth.css" rel="stylesheet">
 </head>
@@ -32,7 +32,8 @@
           <p class="lead">Churn404 spots customers going silent, puts a number on what they're worth,
             and tells every relationship manager who to call today and what to say.</p>
           <div class="cta">
-            <button class="btn btn-ghost neu neu-pill neu-glass" type="button" data-open="login">Log in <i class="ri-arrow-right-line"></i></button>
+            <button class="btn btn-ghost neu neu-pill neu-glass" type="button" data-open="login">Log in <i
+                class="ri-arrow-right-line"></i></button>
             <button class="btn btn-amber" type="button" data-open="signup">Request access</button>
           </div>
           <div class="trust">
@@ -45,9 +46,12 @@
         <div class="art" aria-hidden="true">
           <div class="person">
             <img class="hero-figure" src="/assets/images/hero-img.png" alt="">
-            <span class="bubble b1"><i class="ri-phone-line"></i>Hi, we've noticed you've been quiet. Is everything okay with your account?</span>
-            <span class="bubble b2"><i class="ri-customer-service-2-line"></i>Want to grow your savings? Save and invest with us.</span>
-            <span class="bubble b3"><i class="ri-bank-card-line"></i>Get a Prepaid Visa for online shopping and bills.</span>
+            <span class="bubble b1"><i class="ri-phone-line"></i>Hi, we've noticed you've been quiet. Is everything okay
+              with your account?</span>
+            <span class="bubble b2"><i class="ri-customer-service-2-line"></i>Want to grow your savings? Save and invest
+              with us.</span>
+            <span class="bubble b3"><i class="ri-bank-card-line"></i>Get a Prepaid Visa for online shopping and
+              bills.</span>
           </div>
         </div>
       </div>
@@ -58,7 +62,8 @@
         <p class="eyebrow">How it works</p>
         <h2>From silent account to saved customer in three steps.</h2>
         <div class="cards">
-          <div class="card how-card neu neu-card neu-glass"><span class="num">01</span><i class="ri-alarm-warning-line"></i>
+          <div class="card how-card neu neu-card neu-glass"><span class="num">01</span><i
+              class="ri-alarm-warning-line"></i>
             <h3>Detect</h3>
             <p>Flags customers who go quiet for 30, 60 or 90 days, measured against their own usual rhythm.</p>
           </div>
@@ -97,68 +102,96 @@
 
     <footer>
       <div class="contain foot">
-        <span class="foot-name"><img class="foot-mark" src="/assets/images/logo-two.png" alt=""><b>Churn404</b> · Team Churn404, NUST</span>
-        <span class="foot-tag">Fresh Thinking. Smart Banking.<img class="foot-logo" src="/assets/images/logo-one.png" alt="BancABC, part of Atlas Mara"></span>
+        <span class="foot-name"><img class="foot-mark" src="/assets/images/logo-two.png" alt=""><b>Churn404</b> · Team
+          Churn404, NUST</span>
+        <span class="foot-tag">Fresh Thinking. Smart Banking.<img class="foot-logo" src="/assets/images/logo-one.png"
+            alt="BancABC, part of Atlas Mara"></span>
       </div>
     </footer>
   </main>
 
-  
+
   <!-- Log in and Request access: one sliding modal -->
   <div class="auth" id="auth">
+    <button class="close" id="closeAuth" type="button" aria-label="Close"><i class="ri-close-line"></i></button>
     <div class="modal glass" id="modal" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
-      <button class="close neu neu-circle" id="closeAuth" type="button" aria-label="Close"><i class="ri-close-line"></i></button>
 
       <form class="form-login" id="loginForm">
         <h2 class="modal-title" id="loginTitle">Log in</h2>
         <p class="modal-sub">Use the username and password you registered with.</p>
-        <label>Username
-          <input type="text" id="loginUsername" required autocomplete="username" autocapitalize="none" spellcheck="false">
-        </label>
-        <label>Password
-          <input type="password" id="loginPassword" required autocomplete="current-password">
-        </label>
+        <div class="field">
+          <input type="text" id="loginUsername" placeholder="Username" required autocomplete="username"
+            autocapitalize="none" spellcheck="false" aria-label="Username">
+          <i class="ri-user-line" aria-hidden="true"></i>
+        </div>
+        <div class="field">
+          <input type="password" id="loginPassword" placeholder="Password" required autocomplete="current-password"
+            aria-label="Password">
+          <button class="eye" id="togglePw" type="button" aria-label="Show password" aria-pressed="false"><i
+              class="ri-eye-line"></i></button>
+        </div>
         <button class="btn btn-amber submit" type="submit">Log in</button>
         <p class="auth-msg" id="authMsgLogin" role="status"></p>
+        <button class="link" id="forgotPin" type="button">Forgot PIN?</button>
+        <p class="switch">Don't have an account? <button class="link" type="button" data-mode="signup">Request
+            access</button></p>
       </form>
 
       <form class="form-signup" id="signupForm">
         <h2 class="modal-title" id="signupTitle">Request access</h2>
         <p class="modal-sub" id="signupSub">Your IT Administrator approves every request and sets your role.</p>
-        <label>Full name
-          <input type="text" id="signupName" required autocomplete="name">
-        </label>
-        <label>Username
-          <input type="text" id="signupUsername" required minlength="3" maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false">
-        </label>
-        <label>Password (8 or more characters)
-          <input type="password" id="signupPassword" required minlength="8" autocomplete="new-password">
-        </label>
+        <div class="field">
+          <input type="text" id="signupName" placeholder="Full name" required autocomplete="name"
+            aria-label="Full name">
+          <i class="ri-user-smile-line" aria-hidden="true"></i>
+        </div>
+        <div class="field">
+          <input type="text" id="signupUsername" placeholder="Username" required minlength="3" maxlength="30"
+            autocomplete="username" autocapitalize="none" spellcheck="false" aria-label="Username">
+          <i class="ri-at-line" aria-hidden="true"></i>
+        </div>
+        <div class="field">
+          <input type="password" id="signupPassword" placeholder="Password (8 or more characters)" required
+            minlength="8" autocomplete="new-password" aria-label="Password">
+          <button class="eye" id="togglePwSignup" type="button" aria-label="Show password" aria-pressed="false"><i
+              class="ri-eye-line"></i></button>
+        </div>
         <div class="pair" id="signupExtras">
           <label>I am a
-            <select id="signupRole">
-              <option value="rm">Account Relationship Manager</option>
-              <option value="marketing">Marketing Head of Department</option>
-            </select>
+            <span class="select-wrap"><select id="signupRole">
+                <option value="rm">Account Relationship Manager</option>
+                <option value="marketing">Marketing Head of Department</option>
+              </select><i class="ri-arrow-down-s-line" aria-hidden="true"></i></span>
           </label>
           <label>Branch
-            <select id="signupBranch"><option>Bulawayo Main</option><option>Harare Main</option><option>Borrowdale</option><option>Gweru</option><option>Mutare</option><option>Samora Machel</option></select>
+            <span class="select-wrap"><select id="signupBranch">
+                <option>Bulawayo Main</option>
+                <option>Harare Main</option>
+                <option>Borrowdale</option>
+                <option>Gweru</option>
+                <option>Mutare</option>
+                <option>Samora Machel</option>
+              </select><i class="ri-arrow-down-s-line" aria-hidden="true"></i></span>
           </label>
         </div>
         <button class="btn btn-amber submit" id="signupBtn" type="submit">Send request</button>
         <p class="auth-msg" id="authMsgSignup" role="status"></p>
+        <p class="switch">Already have an account? <button class="link" type="button" data-mode="login">Log in</button>
+        </p>
       </form>
 
       <aside class="modal-side">
-        <div class="side-content side-login">
-          <h3>New here?</h3>
-          <p>Request access and your IT Administrator will set you up.</p>
-          <button class="side-btn" type="button" data-mode="signup">Request access <i class="ri-arrow-right-line"></i></button>
-        </div>
-        <div class="side-content side-signup" id="sideSignup">
-          <h3>Have an account?</h3>
-          <p>Log in with the username and password you chose.</p>
-          <button class="side-btn" type="button" data-mode="login">Log in <i class="ri-arrow-right-line"></i></button>
+        <img class="side-logo" src="/assets/images/logo-three.png" alt="BancABC, part of Atlas Mara">
+        <div class="side-swap">
+          <div class="side-content side-login">
+            <p>Request access and your IT Administrator will set you up.</p>
+            <button class="side-btn" type="button" data-mode="signup">Request access <i
+                class="ri-arrow-right-line"></i></button>
+          </div>
+          <div class="side-content side-signup" id="sideSignup">
+            <p>Log in with the username and password you chose.</p>
+            <button class="side-btn" type="button" data-mode="login">Log in <i class="ri-arrow-right-line"></i></button>
+          </div>
         </div>
       </aside>
     </div>
