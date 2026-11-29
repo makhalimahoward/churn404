@@ -17,7 +17,9 @@ from sklearn.preprocessing import StandardScaler
 HERE = Path(__file__).resolve().parent
 COLS = ["Date", "Customer ID", "Transaction ID", "Type", "Amount (USD)", "customer_segment",
         "customer_status", "account_status", "kyc_status", "risk_rating", "products_held",
-        "estimated_monthly_income_usd"]
+        "estimated_monthly_income_usd", "Account ID", "account_home_branch_id", "branch_name",
+        "account_current_balance", "account_currency", "currency", "units_per_usd_mid_rate", "rate_date",
+        "legal_name", "mobile_number"]
 BASE = ["recency", "n30", "n60", "n90", "usd90", "trend", "mean_gap", "rhythm_ratio"]
 TYPE_ORDER = {"save": 0, "warm": 1, "grow": 2, "leave": 3}
 DAY = pd.Timedelta(days=1)
@@ -29,6 +31,28 @@ def parse_dates(s):
     if bad.any():
         d[bad] = pd.to_datetime(s[bad], format="ISO8601", errors="coerce")
     return d
+
+
+def to_number(s):
+    return pd.to_numeric(s.astype(str).str.replace(",", "", regex=False), errors="coerce")
+
+
+def home_accounts(df):
+    """One row per customer: their largest account by balance (lowest Account ID on a tie).
+    That account's branch becomes the customer's home branch, and its currency is their native currency."""
+    # account_currency is mislabelled in the file (it disagrees with the rates), so the native currency
+    # is the currency the account's transactions are actually in
+    acct_ccy = df.groupby("Account ID")["currency"].agg(lambda x: x.mode().iat[0]).rename("native_currency")
+    accts = df.drop_duplicates(["Customer ID", "Account ID"])[
+        ["Customer ID", "Account ID", "account_home_branch_id", "branch_name", "account_current_balance"]].copy()
+    accts = accts.join(acct_ccy, on="Account ID")
+    accts["bal"] = to_number(accts["account_current_balance"])
+    accts["acct_num"] = pd.to_numeric(accts["Account ID"], errors="coerce")
+    top = accts.sort_values(["Customer ID", "bal", "acct_num"], ascending=[True, False, True])
+    top = top.drop_duplicates("Customer ID").set_index("Customer ID")
+    return top.rename(columns={"account_home_branch_id": "home_branch_id", "branch_name": "home_branch",
+                               "bal": "home_balance"})[
+        ["home_branch_id", "home_branch", "home_balance", "native_currency"]]
 
 
 def snapshot(act, T, end, cfg):
@@ -111,6 +135,13 @@ def main():
     cust = df.drop_duplicates("Customer ID").set_index("Customer ID")[
         ["customer_segment", "customer_status", "account_status", "kyc_status", "risk_rating",
          "products_held", "estimated_monthly_income_usd"]]
+    cust = cust.join(home_accounts(df))
+    cust = cust.join(df.drop_duplicates("Customer ID").set_index("Customer ID")[["legal_name", "mobile_number"]])
+    # the usable rate per currency: the latest mid rate in the file, one value per currency
+    rates = df.sort_values("rate_date").groupby("currency")["units_per_usd_mid_rate"].last()
+    rates["USD"] = 1.0
+    health["rates_used"] = {k: float(v) for k, v in rates.items()}
+    health["currency_label_mismatch_pct"] = round(float((df["currency"] != df["account_currency"]).mean() * 100), 1)
 
     # ---- 2. train on earlier dates, score the as-of date ----
     T = pd.Timestamp(cfg["asof"])
@@ -118,6 +149,16 @@ def main():
     train = train.dropna(subset=["y"])
     lr = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)).fit(train[BASE], train["y"])
     t = snapshot(act, T, end, cfg).join(cust)
+
+    # Revenue is an ESTIMATE. Margin and fee come from settings.json (revenue block) and are not bank figures.
+    rv = cfg.get("revenue", {})
+    margin = float(rv.get("margin_pct", 2.0)) / 100
+    fee = float(rv.get("monthly_fee_usd", 1.0))
+    t["balance_usd"] = t["home_balance"] / rates.reindex(t["native_currency"]).to_numpy()
+    n_products = t["products_held"].fillna("").astype(str).str.split(r"[|,;]").apply(
+        lambda L: sum(1 for x in L if x.strip()))
+    t["products_n"] = n_products
+    t["est_annual_revenue_usd"] = (t["balance_usd"] * margin + n_products * fee * 12).round(2)
     t["score"] = lr.predict_proba(t[BASE])[:, 1]
     auc = None
     if t["y"].notna().all() and t["y"].nunique() == 2:
@@ -235,6 +276,10 @@ def main():
         "eligible": t["eligible"], "blocked_reason": t["blocked_reason"], "offer_status": t["offer_status"],
         "product_suggestion": t["product_suggestion"], "blocked_offer": t["blocked_offer"],
         "reason_1": t["reason_1"], "reason_2": t["reason_2"], "in_daily_list": t["in_daily_list"],
+        "home_branch_id": t["home_branch_id"], "home_branch": t["home_branch"],
+        "native_currency": t["native_currency"],
+        "balance_usd_est": t["balance_usd"].round(2),
+        "est_annual_revenue_usd": t["est_annual_revenue_usd"],
         "went_quiet": t["y"].astype("Int64"),
     })
     q.to_csv(out / "queue.csv", index=False)
@@ -318,8 +363,14 @@ def main():
         }
     (out / "trace.json").write_text(json.dumps(trace))
     pd.DataFrame({"masked_id": t["masked_id"], "customer_id": t.index}).to_csv(out / "private" / "id_map.csv", index=False)
+    # contact file for the RM reveal: legal name and mobile only. No email, national ID or date of birth.
+    pd.DataFrame({"masked_id": t["masked_id"], "legal_name": t["legal_name"],
+                  "mobile_number": t["mobile_number"]}).to_csv(out / "private" / "contacts.csv", index=False)
 
+    rev_at_risk = float(t.loc[t["risk_band"].isin(cfg["at_risk_bands"]), "est_annual_revenue_usd"].sum())
     meta = {"asof": cfg["asof"], "label": f"Replay of {cfg['asof']}", "scored_customers": int(len(q)),
+            "est_annual_revenue_at_risk_usd": round(rev_at_risk, 0),
+            "revenue_note": "ESTIMATE: margin and monthly fee from settings.json, not bank figures",
             "daily_limit": cfg["daily_limit"], "quiet_days": cfg["quiet_days"],
             "replay_roc_auc": None if auc is None else round(auc, 3),
             "train_rows": int(len(train)), "train_dates": cfg["train_dates"]}

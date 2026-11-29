@@ -122,6 +122,35 @@ def meta():
 def listing(t, limit):
     return NONLEAVE[:limit] if t == "all" else BY_TYPE[t][:limit]
 
+RM_ROLES = ("rm",)
+RM_FIELDS = ["rank", "masked_id", "segment", "type", "risk_band", "score", "confidence", "reason_1", "reason_2",
+             "product_suggestion", "offer_status", "eligible", "blocked_reason", "native_currency",
+             "balance_usd_est", "est_annual_revenue_usd"]
+_CONTACTS = None
+
+
+def _cell(v):
+    """An empty cell goes out as null; everything else as stored."""
+    return None if v in (None, "") else v
+
+
+def rm_queue(me):
+    """Today's list for one branch: highest-risk first (Q is already in rank order), leave group excluded,
+    capped at the daily limit. Revenue fields are estimates."""
+    rows = [r for r in Q if r.get("home_branch") == me["branch"] and r.get("type") != "leave"][:LIMIT]
+    return {"branch": me["branch"], "estimate_note": "Revenue figures are estimates",
+            "rows": [{k: _cell(r.get(k)) for k in RM_FIELDS} for r in rows]}
+
+
+def contacts():
+    """Name and mobile only, keyed by masked ID. Read once from the private folder on this laptop."""
+    global _CONTACTS
+    if _CONTACTS is None:
+        p = OUT / "private" / "contacts.csv"
+        _CONTACTS = {r["masked_id"]: r for r in csv.DictReader(open(p, encoding="utf-8"))} if p.exists() else {}
+    return _CONTACTS
+
+
 def api_queue(qs):
     t = qs.get("type", ["all"])[0]
     if t != "all" and t not in TYPES:
@@ -402,6 +431,8 @@ class H(BaseHTTPRequestHandler):
         try:
             if p in ("/", "/index.html"):
                 return self.send(200, (HERE / "index.html").read_bytes(), "text/html")
+            if p in ("/rm", "/rm.html"):
+                return self.send(200, (HERE / "rm.html").read_bytes(), "text/html")
             if p in ("/admin", "/admin.html"):
                 me = self.who()
                 if not me or me["role"] not in ADMIN_ROLES:
@@ -464,6 +495,10 @@ class H(BaseHTTPRequestHandler):
             if p.startswith("/api/") and not self.require(DATA_ROLES): return
             if p == "/api/report/eod": return self.send(200, build_eod_html(), "text/html")
             if p == "/api/queue": return self.send(200, api_queue(qs))
+            if p == "/api/rm/queue":
+                me = self.require(RM_ROLES)
+                if not me: return
+                return self.send(200, rm_queue(me))
             if p == "/api/customers": return self.send(200, api_customers(qs))
             if p.startswith("/api/customer/"):
                 r = BY_ID.get(p.rsplit("/", 1)[1])
@@ -569,7 +604,23 @@ class H(BaseHTTPRequestHandler):
             # ---- everything below is customer data: Relationship Managers and Marketing only ----
             me = self.require(DATA_ROLES)
             if not me: return
+            if self.path == "/api/rm/reveal":
+                me = self.require(RM_ROLES)
+                if not me: return
+                mid = str(body.get("masked_id", ""))
+                row = BY_ID.get(mid)
+                if not row or row.get("home_branch") != me["branch"]:
+                    self.log(me["username"], "reveal_denied", mid, "customer is not in this branch")
+                    return self.send(403, {"error": "That customer is not in your branch"})
+                c = contacts().get(mid)
+                if not c:
+                    return self.send(404, {"error": "No contact details on file for this customer"})
+                self.log(me["username"], "reveal", mid, "name and number shown to the relationship manager")
+                return self.send(200, {"masked_id": mid, "legal_name": c["legal_name"],
+                                       "mobile_number": c["mobile_number"]})
             if self.path == "/api/action":
+                me = self.require(RM_ROLES)
+                if not me: return
                 r = BY_ID.get(body.get("masked_id"))
                 if not r or r["type"] == "leave":
                     return self.send(400, {"error": "unknown customer or no contact needed"})

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Churn404 · Relationship manager</title>
+    <link href="/assets/css/fonts.css" rel="stylesheet">
+    <link href="/assets/css/remixicon.css" rel="stylesheet">
+    <link href="/assets/css/neu.css" rel="stylesheet">
+    <link href="/assets/css/admin.css" rel="stylesheet">
+    <link href="/assets/css/rm.css" rel="stylesheet">
+</head>
+
+<body>
+    <header class="contain top">
+        <div class="brand">
+            <img src="/assets/images/logo-two-mark.png" alt="">
+            <b>Churn404</b> <span id="branch"></span>
+        </div>
+        <div class="who">
+            <span id="who"></span>
+            <button class="btn btn-ghost" id="logout" type="button">Log out</button>
+        </div>
+    </header>
+
+    <main class="contain rm">
+        <p class="note" id="note" role="status"></p>
+        <div class="rm-grid">
+            <section class="panel">
+                <header>
+                    <h2><i class="ri-phone-line"></i>Today's calls</h2>
+                    <span class="count" id="count">0</span>
+                </header>
+                <p class="hint">Your branch's highest-risk customers today. Revenue figures are estimates.</p>
+                <div id="list"></div>
+            </section>
+
+            <section class="panel" id="detail">
+                <p class="empty">Choose a customer to see the call.</p>
+            </section>
+        </div>
+    </main>
+
+    <script src="/assets/js/rm.js" defer></script>
+</body>
+
+</html>
