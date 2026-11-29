@@ -14,7 +14,24 @@
   };
   let firstRun = false; // true until the first account exists
   const setMode = (mode) => modal.classList.toggle("signup", mode === "signup");
+  // Chrome ignores autocomplete="off" for logins it has saved, so it would still fill these in.
+  // It never fills a read-only field, so each field stays read-only until it is clicked or tabbed into,
+  // and every field is emptied whenever the modal opens.
+  const fields = [
+    ...document.querySelectorAll("#loginForm input, #signupForm input"),
+  ];
+  const lockFields = () =>
+    fields.forEach((i) => {
+      i.value = "";
+      i.readOnly = true;
+    });
+  fields.forEach((i) =>
+    i.addEventListener("focus", () => (i.readOnly = false)),
+  );
+  lockFields();
   const open = (mode) => {
+    lockFields();
+    eyes.forEach(([button, input]) => setEye(button, input, false)); // always open with the password hidden
     setMode(firstRun ? "signup" : mode);
     auth.classList.add("open");
   };
@@ -59,20 +76,22 @@
     .querySelectorAll("[data-mode]")
     .forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
 
-  // The eye button shows the password as text, or hides it again
-  const wireEye = (button, input) =>
-    button.addEventListener("click", () => {
-      const show = input.type === "password";
-      input.type = show ? "text" : "password";
-      button.querySelector("i").className = show
-        ? "ri-eye-off-line"
-        : "ri-eye-line";
-      button.setAttribute("aria-pressed", String(show));
-      button.setAttribute(
-        "aria-label",
-        show ? "Hide password" : "Show password",
-      );
-    });
+  // The eye button: crossed-out eye while the password is dots, open eye while it shows as text
+  const setEye = (button, input, show) => {
+    input.type = show ? "text" : "password";
+    button.querySelector("i").className = show
+      ? "ri-eye-line"
+      : "ri-eye-off-line";
+    button.setAttribute("aria-pressed", String(show));
+    button.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  };
+  const eyes = [];
+  const wireEye = (button, input) => {
+    eyes.push([button, input]);
+    button.addEventListener("click", () =>
+      setEye(button, input, input.type === "password"),
+    );
+  };
   wireEye(
     document.getElementById("togglePw"),
     document.getElementById("loginPassword"),
@@ -82,11 +101,11 @@
     document.getElementById("signupPassword"),
   );
 
-  // No self-service PIN reset yet, so say who can help
+  // No self-service password reset yet, so say who can help
   document
     .getElementById("forgotPin")
     .addEventListener("click", () =>
-      say(msgLogin, "Ask your IT Administrator to reset your access."),
+      say(msgLogin, "Ask your IT Administrator to reset your password."),
     );
   document.getElementById("closeAuth").addEventListener("click", close);
   auth.addEventListener("click", (e) => {

@@ -87,29 +87,7 @@ fetch("/api/queue")
     return { ok: r.ok, body: await r.json().catch(() => ({})) };
   }
 
-  // The eye button shows the password as text, or hides it again
-  function wireEye(button, input) {
-    button.addEventListener("click", () => {
-      const show = input.type === "password";
-      input.type = show ? "text" : "password";
-      button.querySelector("i").className = show
-        ? "ri-eye-off-line"
-        : "ri-eye-line";
-      button.setAttribute("aria-pressed", String(show));
-      button.setAttribute(
-        "aria-label",
-        show ? "Hide password" : "Show password",
-      );
-    });
-  }
-  wireEye(
-    document.getElementById("togglePw"),
-    document.getElementById("loginPassword"),
-  );
-  wireEye(
-    document.getElementById("togglePwSignup"),
-    document.getElementById("signupPassword"),
-  );
+  // The eye buttons are wired in auth.js (wiring them here too made each click flip twice)
 
   // ========== 3.0 Open, switch and close ==========
   document
@@ -127,11 +105,11 @@ fetch("/api/queue")
     if (e.key === "Escape") close();
   });
 
-  // Forgot PIN: there is no self-service reset yet, so say who can help
+  // Forgot password: there is no self-service reset yet, so say who can help
   document
     .getElementById("forgotPin")
     .addEventListener("click", () =>
-      say(msgLogin, "Ask your IT Administrator to reset your access."),
+      say(msgLogin, "Ask your IT Administrator to reset your password."),
     );
 
   // ========== 4.0 Log in ==========

@@ -116,45 +116,44 @@
     <button class="close" id="closeAuth" type="button" aria-label="Close"><i class="ri-close-line"></i></button>
     <div class="modal glass" id="modal" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
 
-      <form class="form-login" id="loginForm">
+      <form class="form-login" id="loginForm" autocomplete="off">
         <h2 class="modal-title" id="loginTitle">Log in</h2>
         <p class="modal-sub">Use the username and password you registered with.</p>
         <div class="field">
-          <input type="text" id="loginUsername" placeholder="Username" required autocomplete="username"
-            autocapitalize="none" spellcheck="false" aria-label="Username">
+          <input type="text" id="loginUsername" placeholder="Username" required autocomplete="off" autocapitalize="none"
+            spellcheck="false" aria-label="Username">
           <i class="ri-user-line" aria-hidden="true"></i>
         </div>
         <div class="field">
-          <input type="password" id="loginPassword" placeholder="Password" required autocomplete="current-password"
+          <input type="password" id="loginPassword" placeholder="Password" required autocomplete="off"
             aria-label="Password">
           <button class="eye" id="togglePw" type="button" aria-label="Show password" aria-pressed="false"><i
-              class="ri-eye-line"></i></button>
+              class="ri-eye-off-line"></i></button>
         </div>
         <button class="btn btn-amber submit" type="submit">Log in</button>
         <p class="auth-msg" id="authMsgLogin" role="status"></p>
-        <button class="link" id="forgotPin" type="button">Forgot PIN?</button>
+        <button class="link" id="forgotPin" type="button">Forgot password?</button>
         <p class="switch">Don't have an account? <button class="link" type="button" data-mode="signup">Request
             access</button></p>
       </form>
 
-      <form class="form-signup" id="signupForm">
+      <form class="form-signup" id="signupForm" autocomplete="off">
         <h2 class="modal-title" id="signupTitle">Request access</h2>
         <p class="modal-sub" id="signupSub">Your IT Administrator approves every request and sets your role.</p>
         <div class="field">
-          <input type="text" id="signupName" placeholder="Full name" required autocomplete="name"
-            aria-label="Full name">
+          <input type="text" id="signupName" placeholder="Full name" required autocomplete="off" aria-label="Full name">
           <i class="ri-user-smile-line" aria-hidden="true"></i>
         </div>
         <div class="field">
           <input type="text" id="signupUsername" placeholder="Username" required minlength="3" maxlength="30"
-            autocomplete="username" autocapitalize="none" spellcheck="false" aria-label="Username">
+            autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Username">
           <i class="ri-at-line" aria-hidden="true"></i>
         </div>
         <div class="field">
           <input type="password" id="signupPassword" placeholder="Password (8 or more characters)" required
-            minlength="8" autocomplete="new-password" aria-label="Password">
+            minlength="8" autocomplete="off" aria-label="Password">
           <button class="eye" id="togglePwSignup" type="button" aria-label="Show password" aria-pressed="false"><i
-              class="ri-eye-line"></i></button>
+              class="ri-eye-off-line"></i></button>
         </div>
         <div class="pair" id="signupExtras">
           <label>I am a
@@ -184,12 +183,12 @@
         <img class="side-logo" src="/assets/images/logo-three.png" alt="BancABC, part of Atlas Mara">
         <div class="side-swap">
           <div class="side-content side-login">
-            <p>Request access and your IT Administrator will set you up.</p>
+            <p>New to <b class="gold-word">Churn404</b>? Request access and your IT Administrator will set you up.</p>
             <button class="side-btn" type="button" data-mode="signup">Request access <i
                 class="ri-arrow-right-line"></i></button>
           </div>
           <div class="side-content side-signup" id="sideSignup">
-            <p>Log in with the username and password you chose.</p>
+            <p>Already on <b class="gold-word">Churn404</b>? Log in with the username and password you chose.</p>
             <button class="side-btn" type="button" data-mode="login">Log in <i class="ri-arrow-right-line"></i></button>
           </div>
         </div>
