@@ -13,50 +13,65 @@
 </head>
 
 <body>
-    <!-- ========== 1.0 Sidebar (same pill as the IT Administrator page) ========== -->
+    <!-- Same sidebar as the IT Administrator page: the RM's sections -->
     <nav class="side neu-glass" id="nav" aria-label="Main">
         <div class="logo" title="BancABC"><img src="/assets/images/logo-two-mark.png" alt="BancABC"></div>
-        <a data-v="calls" class="on"><i class="ri-phone-line"></i>Today's calls</a>
+        <a data-v="calls" class="on"><i class="ri-phone-line"></i>Calls</a>
+        <a data-v="followups"><i class="ri-bookmark-line"></i>Follow-ups<em id="fuCount" hidden></em></a>
+        <a data-v="numbers"><i class="ri-bar-chart-2-line"></i>Numbers</a>
+        <button id="theme" type="button" aria-label="Toggle dark mode"><i class="ri-moon-line"></i>Theme</button>
         <button id="logout" type="button" aria-label="Log out"><i class="ri-logout-box-r-line"></i>Log out</button>
     </nav>
 
     <div class="content">
-        <!-- ========== 2.0 Hero ========== -->
+        <!-- Same hero as the IT Administrator page -->
         <section class="hero">
             <div class="ribbon" aria-hidden="true"></div>
             <div class="hero-t">
                 <div>
                     <span class="brand-chip"><img src="/assets/images/logo-three.png"
                             alt="BancABC, part of Atlas Mara"></span>
-                    <h1 class="sr-only">Today's calls</h1>
+                    <h1 class="sr-only">Who to contact today</h1>
+                    <p class="sr-only">Your branch's highest-risk customers today. You decide each call.</p>
                 </div>
                 <div class="pills">
-                    <span class="pill"><i class="ri-user-line"></i><span id="who"></span></span>
+                    <span class="pill"><i class="ri-user-line"></i><span id="staff"></span></span>
                     <span class="pill"><i class="ri-map-pin-line"></i><span id="branch"></span></span>
-                    <span class="pill"><i class="ri-calendar-line"></i><span id="date"></span></span>
+                    <span class="pill"><i class="ri-calendar-line"></i><span id="today"></span></span>
                     <span class="pill"><i class="ri-checkbox-circle-line"></i><span id="prog"></span></span>
                 </div>
             </div>
-            <div class="tiles" id="filters"></div>
+            <div class="tiles" id="tiles"></div>
         </section>
 
         <p class="note" id="note" role="status"></p>
 
-        <!-- ========== 3.0 Calls ========== -->
-        <div class="rm-grid">
-            <section class="card">
-                <header>
-                    <h2><i class="ri-phone-line"></i><span id="title">Today's calls</span></h2><span class="count"
-                        id="count">0</span>
-                </header>
-                <div class="rm-list" id="list"></div>
+        <!-- Calls: today's list, and the call card beside it -->
+        <div class="body" id="v-calls">
+            <section class="card list">
+                <div class="list-h"><b style="font-weight:400">Today's calls</b><span id="shown"></span></div>
+                <div class="rows scroll" id="rows"></div>
             </section>
-            <section class="card" id="detail">
+            <aside class="card detail scroll" id="detail">
                 <p class="empty">Choose a customer to see the call.</p>
-            </section>
+            </aside>
         </div>
+
+        <!-- Follow-ups: calls booked to come back, due ones first -->
+        <section class="card list" id="v-followups" hidden>
+            <div class="list-h"><b style="font-weight:400">Follow-ups</b><span id="fuShown"></span></div>
+            <div class="rows scroll" id="fuRows"></div>
+        </section>
+
+        <!-- My numbers: this week -->
+        <section class="card" id="v-numbers" hidden>
+            <div class="list-h"><b style="font-weight:400">My numbers this week</b><span id="numFrom"></span></div>
+            <div class="tiles" id="numTiles"></div>
+            <p class="hint">Revenue kept is an estimate, from the margin and fee in settings.</p>
+        </section>
     </div>
 
+    <div class="toast" id="toast"></div>
     <script src="/assets/js/rm.js" defer></script>
 </body>
 

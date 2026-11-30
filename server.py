@@ -4,7 +4,7 @@ Staff actions and case states are saved in a local SQLite database (output/churn
 Run:  python server.py [--out output] [--port 8000]   then open http://127.0.0.1:8000
 Binds to 127.0.0.1 only: nothing leaves this computer. Standard library only.
 """
-import argparse, csv, io, json, os, re, sqlite3, time, urllib.request
+import argparse, csv, datetime, io, json, os, re, sqlite3, time, urllib.request
 import accounts
 import admin_ai
 import agent_tools
@@ -123,7 +123,7 @@ def listing(t, limit):
     return NONLEAVE[:limit] if t == "all" else BY_TYPE[t][:limit]
 
 RM_ROLES = ("rm",)
-RM_FIELDS = ["rank", "masked_id", "segment", "type", "risk_band", "score", "confidence", "reason_1", "reason_2",
+RM_FIELDS = ["rank", "masked_id", "segment", "type", "action", "risk_band", "score", "confidence", "reason_1", "reason_2",
              "product_suggestion", "offer_status", "eligible", "blocked_reason", "native_currency",
              "balance_usd_est", "est_annual_revenue_usd"]
 _CONTACTS = None
@@ -135,11 +135,15 @@ def _cell(v):
 
 
 def rm_queue(me):
-    """Today's list for one branch: highest-risk first (Q is already in rank order), leave group excluded,
-    capped at the daily limit. Revenue fields are estimates."""
-    rows = [r for r in Q if r.get("home_branch") == me["branch"] and r.get("type") != "leave"][:LIMIT]
-    return {"branch": me["branch"], "estimate_note": "Revenue figures are estimates",
-            "rows": [{k: _cell(r.get(k)) for k in RM_FIELDS} for r in rows]}
+    """The whole branch, ranked, with counts for every group (leave alone included), as the old dashboard shows them.
+    The whole branch is sent so every filter works. Revenue fields are estimates."""
+    branch = [r for r in Q if r.get("home_branch") == me["branch"]]
+    counts = {"all": len(branch)}
+    for t in ("save", "warm", "grow", "leave"):
+        counts[t] = sum(1 for r in branch if r.get("type") == t)
+    return {"branch": me["branch"], "counts": counts, "daily_limit": LIMIT,
+            "estimate_note": "Revenue figures are estimates",
+            "rows": [{k: _cell(r.get(k)) for k in RM_FIELDS} for r in branch]}
 
 
 def contacts():
@@ -149,6 +153,35 @@ def contacts():
         p = OUT / "private" / "contacts.csv"
         _CONTACTS = {r["masked_id"]: r for r in csv.DictReader(open(p, encoding="utf-8"))} if p.exists() else {}
     return _CONTACTS
+
+
+def rm_followups(me):
+    """Follow-ups in this RM's branch: booked or waiting, with the date they come back. Due ones first."""
+    cm = cases_map()
+    out = []
+    for mid, k in cm.items():
+        row = BY_ID.get(mid)
+        if not row or row.get("home_branch") != me["branch"]: continue
+        if k["status"] not in ("follow_up", "waiting"): continue
+        fdate = k.get("follow_up_date") or ""
+        out.append({"masked_id": mid, "status": k["status"], "reason": k["reason"], "note": k["note"],
+                    "follow_up_date": fdate, "due": fdate <= TODAY(), "segment": row.get("segment"),
+                    "risk_band": row.get("risk_band"), "type": row.get("type")})
+    out.sort(key=lambda x: (not x["due"], x["follow_up_date"]))
+    return {"branch": me["branch"], "rows": out}
+
+
+def rm_numbers(me):
+    """This RM's week: calls logged, customers saved, and the estimated revenue kept. Revenue is an estimate."""
+    cm = cases_map()
+    today = TODAY()
+    monday = (datetime.date.fromisoformat(today) - datetime.timedelta(days=datetime.date.fromisoformat(today).weekday())).isoformat()
+    mine = [(mid, k) for mid, k in cm.items() if k.get("staff") == me["name"]]
+    week = [(mid, k) for mid, k in mine if (k.get("updated_at") or "")[:10] >= monday]
+    saved = [(mid, k) for mid, k in week if k["status"] == "resolved" and k["reason"] == "Customer confirmed they are staying"]
+    kept = sum(float(BY_ID[mid].get("est_annual_revenue_usd") or 0) for mid, _ in saved if mid in BY_ID)
+    return {"week_from": monday, "calls_logged": len(week), "saved": len(saved),
+            "revenue_kept_usd_est": round(kept, 2), "estimate_note": "Revenue kept is an estimate"}
 
 
 def api_queue(qs):
@@ -495,6 +528,14 @@ class H(BaseHTTPRequestHandler):
             if p.startswith("/api/") and not self.require(DATA_ROLES): return
             if p == "/api/report/eod": return self.send(200, build_eod_html(), "text/html")
             if p == "/api/queue": return self.send(200, api_queue(qs))
+            if p == "/api/rm/followups":
+                me = self.require(RM_ROLES)
+                if not me: return
+                return self.send(200, rm_followups(me))
+            if p == "/api/rm/numbers":
+                me = self.require(RM_ROLES)
+                if not me: return
+                return self.send(200, rm_numbers(me))
             if p == "/api/rm/queue":
                 me = self.require(RM_ROLES)
                 if not me: return
