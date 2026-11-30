@@ -41,8 +41,18 @@
     },
   };
 
+  const FDEFS = [
+    ["all", "All calls", "ri-stack-line", ""],
+    ["save", "Save now", "ri-fire-line", "hot"],
+    ["warm", "Keep warm", "ri-chat-1-line", ""],
+    ["grow", "Grow", "ri-seedling-line", ""],
+  ];
   let rows = [];
   let current = null;
+  let filter = "all";
+  let doneToday = 0;
+  const shown = () =>
+    filter === "all" ? rows : rows.filter((r) => r.type === filter);
 
   const say = (text, isError = false) => {
     $("#note").textContent = text;
@@ -66,17 +76,29 @@
   }
 
   // ========== 2.0 Today's list ==========
+  function renderTiles() {
+    $("#filters").innerHTML = FDEFS.map(([k, label, icon, hot]) => {
+      const n =
+        k === "all" ? rows.length : rows.filter((r) => r.type === k).length;
+      return `<button class="tile ${hot} ${filter === k ? "on" : ""}" data-f="${k}" type="button"><span class="ic"><i class="${icon}"></i></span><div><b>${n}</b><span>${label}</span></div></button>`;
+    }).join("");
+    $("#title").textContent = FDEFS.find((d) => d[0] === filter)[1];
+    $("#prog").textContent = `${doneToday} done of ${doneToday + rows.length}`;
+  }
+
   function renderList() {
-    $("#count").textContent = rows.length;
-    $("#list").innerHTML = rows.length
-      ? rows
+    const list = shown();
+    renderTiles();
+    $("#count").textContent = list.length;
+    $("#list").innerHTML = list.length
+      ? list
           .map(
             (
               r,
             ) => `<button class="rm-item ${current && current.masked_id === r.masked_id ? "on" : ""}"
           data-id="${esc(r.masked_id)}">
           <span>${esc(r.masked_id)} · ${esc(r.segment)}<small>${esc(r.reason_1)}</small></span>
-          <span>${esc(r.risk_band)}</span>
+          <span class="rm-tag">${esc(r.risk_band)}</span>
         </button>`,
           )
           .join("")
@@ -109,6 +131,7 @@
       <p class="rm-section">What to say</p>
       <div class="rm-script">Hello, this is your Churn404 relationship manager at ${esc(current.branch || "your branch")}.
         We noticed a change in how you bank with us, and I'd like to understand how we can help. ${offer}</div>
+      <button class="btn btn-ghost" id="copy" type="button"><i class="ri-file-copy-line"></i>Copy wording</button>
       <p class="rm-section">Contact</p>
       <div id="contact">
         <button class="btn btn-gold" id="reveal" type="button">Show name and number</button>
@@ -130,6 +153,27 @@
 
   // ========== 4.0 Reveal the name and number, one customer at a time ==========
   document.addEventListener("click", async (e) => {
+    const tile = e.target.closest(".tile[data-f]");
+    if (tile) {
+      filter = tile.dataset.f;
+      current = null;
+      $("#detail").innerHTML =
+        `<p class="empty">Choose a customer to see the call.</p>`;
+      return renderList();
+    }
+    if (e.target.closest("#copy")) {
+      const t = document
+        .querySelector(".rm-script")
+        ?.textContent.trim()
+        .replace(/\s+/g, " ");
+      try {
+        await navigator.clipboard.writeText(t);
+        say("Wording copied");
+      } catch {
+        say("Could not copy. Select the text and copy it.", true);
+      }
+      return;
+    }
     const item = e.target.closest("[data-id]");
     if (item) return openCustomer(item.dataset.id);
 
@@ -160,6 +204,7 @@
           follow_up_date: o.date ? fdate : "",
         });
         say(`Logged: ${o.label}`);
+        if (o.status === "resolved") doneToday += 1;
         current = null;
         $("#detail").innerHTML =
           `<p class="empty">Choose a customer to see the call.</p>`;
@@ -175,6 +220,11 @@
     const { user } = await (await fetch("/api/auth/me")).json();
     if (!user || user.role !== "rm") return location.replace("/");
     $("#who").textContent = user.name;
+    $("#date").textContent = new Date().toLocaleDateString(undefined, {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+    });
     $("#logout").addEventListener("click", async () => {
       await fetch("/api/auth/logout", { method: "POST" });
       location.replace("/");

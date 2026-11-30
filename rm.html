@@ -3,7 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Churn404 · Relationship manager</title>
     <link href="/assets/css/fonts.css" rel="stylesheet">
     <link href="/assets/css/remixicon.css" rel="stylesheet">
@@ -13,34 +13,49 @@
 </head>
 
 <body>
-    <header class="contain top">
-        <div class="brand">
-            <img src="/assets/images/logo-two-mark.png" alt="">
-            <b>Churn404</b> <span id="branch"></span>
-        </div>
-        <div class="who">
-            <span id="who"></span>
-            <button class="btn btn-ghost" id="logout" type="button">Log out</button>
-        </div>
-    </header>
+    <!-- ========== 1.0 Sidebar (same pill as the IT Administrator page) ========== -->
+    <nav class="side neu-glass" id="nav" aria-label="Main">
+        <div class="logo" title="BancABC"><img src="/assets/images/logo-two-mark.png" alt="BancABC"></div>
+        <a data-v="calls" class="on"><i class="ri-phone-line"></i>Today's calls</a>
+        <button id="logout" type="button" aria-label="Log out"><i class="ri-logout-box-r-line"></i>Log out</button>
+    </nav>
 
-    <main class="contain rm">
+    <div class="content">
+        <!-- ========== 2.0 Hero ========== -->
+        <section class="hero">
+            <div class="ribbon" aria-hidden="true"></div>
+            <div class="hero-t">
+                <div>
+                    <span class="brand-chip"><img src="/assets/images/logo-three.png"
+                            alt="BancABC, part of Atlas Mara"></span>
+                    <h1 class="sr-only">Today's calls</h1>
+                </div>
+                <div class="pills">
+                    <span class="pill"><i class="ri-user-line"></i><span id="who"></span></span>
+                    <span class="pill"><i class="ri-map-pin-line"></i><span id="branch"></span></span>
+                    <span class="pill"><i class="ri-calendar-line"></i><span id="date"></span></span>
+                    <span class="pill"><i class="ri-checkbox-circle-line"></i><span id="prog"></span></span>
+                </div>
+            </div>
+            <div class="tiles" id="filters"></div>
+        </section>
+
         <p class="note" id="note" role="status"></p>
-        <div class="rm-grid">
-            <section class="panel">
-                <header>
-                    <h2><i class="ri-phone-line"></i>Today's calls</h2>
-                    <span class="count" id="count">0</span>
-                </header>
-                <p class="hint">Your branch's highest-risk customers today. Revenue figures are estimates.</p>
-                <div id="list"></div>
-            </section>
 
-            <section class="panel" id="detail">
+        <!-- ========== 3.0 Calls ========== -->
+        <div class="rm-grid">
+            <section class="card">
+                <header>
+                    <h2><i class="ri-phone-line"></i><span id="title">Today's calls</span></h2><span class="count"
+                        id="count">0</span>
+                </header>
+                <div class="rm-list" id="list"></div>
+            </section>
+            <section class="card" id="detail">
                 <p class="empty">Choose a customer to see the call.</p>
             </section>
         </div>
-    </main>
+    </div>
 
     <script src="/assets/js/rm.js" defer></script>
 </body>

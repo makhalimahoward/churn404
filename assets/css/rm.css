@@ -6,6 +6,12 @@
     align-items: start;
 }
 
+.rm-list {
+    max-height: calc(100vh - 380px);
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
 .rm-item {
     display: flex;
     justify-content: space-between;
@@ -30,9 +36,22 @@
 }
 
 .rm-item small {
-    display: block;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    margin-top: 4px;
     color: var(--muted);
     font-size: .85rem;
+    font-weight: 400;
+}
+
+.rm-tag {
+    flex: none;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: .8rem;
+    background: var(--navy-tint);
 }
 
 .rm-section {
