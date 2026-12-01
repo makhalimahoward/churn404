@@ -1,17 +1,86 @@
 /* Relationship manager screen. The sidebar, hero and tiles come from admin.css. */
 
+/* ----- header: one row, logo on the left, three pills on the right ----- */
+.hero-t {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 14px;
+}
+
+.hero-t .pills {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+/* ----- sidebar: the signed-in RM, stacked and centred to suit the narrow pill ----- */
+.side .me {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    margin: 4px 0 10px;
+    padding: 4px 0 14px;
+    border-bottom: 1px solid var(--line);
+    text-align: center;
+}
+
+.side .me .avatar {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--navy);
+    color: #fff;
+    font-family: Manrope, sans-serif;
+    font-weight: 800;
+    font-size: 17px;
+}
+
+.me-text {
+    width: 100%;
+    min-width: 0;
+}
+
+.me-text b {
+    display: block;
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.me-text small {
+    display: block;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.3;
+}
+
 /* The list and the call card side by side. The card stays in view as the list scrolls */
 .body {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 390px;
     gap: 18px;
-    align-items: start;
+    align-items: stretch;
+    /* fits the screen under the hero: the list and the card scroll inside, the page does not */
+    height: calc(100vh - 315px);
+    min-height: 460px;
+}
+
+.body>.list {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
 }
 
 .detail {
-    position: sticky;
-    top: 16px;
-    max-height: calc(100vh - 32px);
+    min-height: 0;
     overflow-y: auto;
 }
 
@@ -21,18 +90,24 @@
 }
 
 .list .rows {
-    max-height: 640px;
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
+    padding-right: 4px;
+}
+
+#v-followups .rows {
+    max-height: calc(100vh - 380px);
 }
 
 @media (max-width: 1100px) {
     .body {
         grid-template-columns: 1fr;
+        height: auto;
     }
 
-    .detail {
-        position: static;
-        max-height: none;
+    .list .rows {
+        max-height: 60vh;
     }
 }
 
@@ -292,4 +367,197 @@
 .tile.on .ic {
     background: var(--navy);
     color: #fff;
+}
+
+/* ----- search, silent alerts and the plain-English rows ----- */
+.alerts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.af {
+    padding: 6px 12px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--card);
+    color: var(--ink);
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+}
+
+.af:hover {
+    border-color: var(--navy);
+}
+
+.af.on {
+    background: var(--navy);
+    border-color: var(--navy);
+    color: #fff;
+}
+
+.row .who .soon {
+    color: var(--navy);
+    font-weight: 700;
+}
+
+html[data-theme="dark"] .row .who .soon {
+    color: #E4C35B;
+}
+
+.tags {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+/* 30 / 60 / 90 days silent: light navy, gold, then solid navy */
+.badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.badge.a30 {
+    background: var(--navy-tint);
+    color: var(--navy);
+}
+
+.badge.a60 {
+    background: linear-gradient(135deg, #F7E7A1, #E4C35B 50%, #C9A23A);
+    color: #3A2C00;
+}
+
+.badge.a90 {
+    background: var(--navy);
+    color: #F7E7A1;
+}
+
+html[data-theme="dark"] .badge.a30 {
+    color: #fff;
+}
+
+/* ----- the customer card ----- */
+.card-h {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
+.card-h h2 {
+    margin: 0;
+    font-family: Manrope, sans-serif;
+    font-size: 20px;
+}
+
+.facts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.fact {
+    display: flex;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--page);
+}
+
+/* The revenue tile spans the card, so the branch-average bar has room */
+.fact-wide {
+    grid-column: 1 / -1;
+}
+
+.fact>i {
+    color: var(--navy);
+    font-size: 17px;
+}
+
+html[data-theme="dark"] .fact>i {
+    color: #E4C35B;
+}
+
+.fact small {
+    display: block;
+    color: var(--muted);
+    font-size: 11.5px;
+}
+
+.fact b {
+    display: block;
+    font-size: 13.5px;
+    line-height: 1.35;
+}
+
+.fact span {
+    display: block;
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 11.5px;
+}
+
+.fact .badge {
+    margin-top: 6px;
+}
+
+/* Revenue against the branch average: the bar is the customer, the tick is the branch average */
+.vsbar {
+    position: relative;
+    height: 8px;
+    margin-top: 10px;
+    border-radius: 999px;
+    background: var(--line);
+}
+
+.vsbar>span {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    border-radius: 999px;
+    background: var(--navy);
+}
+
+.vsbar>em {
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    width: 2px;
+    margin-left: -1px;
+    background: #C9A23A;
+}
+
+.prods {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.prods span {
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--navy-tint);
+    color: var(--navy);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+html[data-theme="dark"] .prods span {
+    color: #fff;
+}
+
+.prods .none {
+    background: none;
+    color: var(--muted);
 }

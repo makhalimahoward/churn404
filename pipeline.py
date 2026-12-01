@@ -22,6 +22,10 @@ COLS = ["Date", "Customer ID", "Transaction ID", "Type", "Amount (USD)", "custom
         "legal_name", "mobile_number"]
 BASE = ["recency", "n30", "n60", "n90", "usd90", "trend", "mean_gap", "rhythm_ratio"]
 TYPE_ORDER = {"save": 0, "warm": 1, "grow": 2, "leave": 3}
+# Product names as BancABC uses them (bancabc.co.zw). Anything not listed keeps the name in the file.
+BANC = {"Credit Card": "Visa Credit Card", "Debit Card": "Visa Debit Card", "Fixed Deposit": "Fixed Deposit Account",
+        "Savings Account": "Personal Savings Account", "Current Account": "Personal Current Account",
+        "Personal Loan": "Personal Loan", "Mobile Banking": "A360 mobile app", "Internet Banking": "Internet Banking"}
 DAY = pd.Timedelta(days=1)
 
 
@@ -29,7 +33,7 @@ def parse_dates(s):
     d = pd.to_datetime(s, format="%d/%m/%Y", errors="coerce")
     bad = d.isna()
     if bad.any():
-        d[bad] = pd.to_datetime(s[bad], format="ISO8601", errors="coerce")
+        d[bad] = pd.to_datetime(s[bad], dayfirst=True, errors="coerce")
     return d
 
 
@@ -55,8 +59,10 @@ def home_accounts(df):
         ["home_branch_id", "home_branch", "home_balance", "native_currency"]]
 
 
-def snapshot(act, T, end, cfg):
-    """One row per customer, using only what was known on date T (same logic as model2.py)."""
+def snapshot(act, T, end, cfg, active_days=90):
+    """One row per customer, using only what was known on date T (same logic as model2.py).
+    Training keeps customers active in the last 90 days. Scoring reaches back further (alert_max_days)
+    so customers already silent for 90 days or more still get a score and a 90-day alert."""
     q = cfg["quiet_days"]
     hist = act[act["d"] <= T]
     gg = hist.groupby("Customer ID")
@@ -70,7 +76,7 @@ def snapshot(act, T, end, cfg):
     f["trend"] = f["n30"] - (f["n90"] - f["n30"]) / 2
     f["mean_gap"] = (f["last"] - f["first"]).dt.days / (f["n_total"] - 1).clip(lower=1)
     f["rhythm_ratio"] = f["recency"] / f["mean_gap"].clip(lower=1)
-    f = f[f["n90"] > 0].copy()
+    f = f[f["recency"] < active_days].copy()
     if T + q * DAY <= end:  # outcome window fully inside the file
         fut = set(act[(act["d"] > T) & (act["d"] <= T + q * DAY)]["Customer ID"])
         f["y"] = (~f.index.isin(fut)).astype(float)
@@ -88,6 +94,17 @@ def product_candidate(r, m):
     if r["ev_pos"] >= m and "Credit Card" not in h:
         return "Credit Card", "spend steadily by card"
     return "", ""
+
+
+def churn_window(p, quiet_days):
+    """How soon they are likely to go fully quiet if nothing changes.
+    The model gives p = chance of no activity in the next quiet_days. Assuming a steady rate,
+    the halfway point is quiet_days x ln2 / -ln(1-p) days."""
+    p = min(max(float(p), 0.01), 0.99)
+    days = int(round(min(max(quiet_days * np.log(2) / -np.log(1 - p), 7), 365)))
+    label = ("within 2 weeks" if days < 15 else "within a month" if days < 32 else
+             "in 1 to 3 months" if days < 93 else "in 3 months or more")
+    return days, label
 
 
 def gate_reasons(r):
@@ -112,12 +129,22 @@ def main():
     ap.add_argument("--settings", default=str(HERE / "settings.json"))
     ap.add_argument("--out", default=str(HERE / "output"))
     a = ap.parse_args()
-    cfg = json.load(open(a.settings))
-    path = Path(a.data) if a.data else Path.home() / cfg["default_data_path"]
+    with open(a.settings) as fh:
+        cfg = json.load(fh)
+    # Data file: command-line argument first, then the file next to this script, then the settings path
+    if a.data:
+        path = Path(a.data)
+    elif (HERE / "BancABC_2026.csv").exists():
+        path = HERE / "BancABC_2026.csv"
+    else:
+        path = Path.home() / cfg.get("default_data_path", "BancABC_2026.csv")
+    if not path.exists():
+        raise SystemExit(f"Data file not found: {path}\nPass it explicitly: python3 pipeline.py path/to/BancABC_2026.csv")
+    print(f"Reading {path}")
     out = Path(a.out); (out / "private").mkdir(parents=True, exist_ok=True)
 
     # ---- 1. load and data health ----
-    df = pd.read_csv(path, usecols=COLS, low_memory=False)
+    df = pd.read_csv(path, usecols=COLS, low_memory=False, dtype={"mobile_number": str})
     df["d"] = parse_dates(df["Date"])
     health = {
         "file": path.name, "rows": int(len(df)), "customers": int(df["Customer ID"].nunique()),
@@ -148,7 +175,7 @@ def main():
     train = pd.concat([snapshot(act, pd.Timestamp(t), end, cfg) for t in cfg["train_dates"]])
     train = train.dropna(subset=["y"])
     lr = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)).fit(train[BASE], train["y"])
-    t = snapshot(act, T, end, cfg).join(cust)
+    t = snapshot(act, T, end, cfg, cfg.get("alert_max_days", 180)).join(cust)
 
     # Revenue is an ESTIMATE. Margin and fee come from settings.json (revenue block) and are not bank figures.
     rv = cfg.get("revenue", {})
@@ -161,8 +188,9 @@ def main():
     t["est_annual_revenue_usd"] = (t["balance_usd"] * margin + n_products * fee * 12).round(2)
     t["score"] = lr.predict_proba(t[BASE])[:, 1]
     auc = None
-    if t["y"].notna().all() and t["y"].nunique() == 2:
-        auc = float(roc_auc_score(t["y"], t["score"]))
+    core = t[t["recency"] < 90]   # AUC on the same customers as before, so it stays comparable
+    if core["y"].notna().all() and core["y"].nunique() == 2:
+        auc = float(roc_auc_score(core["y"], core["score"]))
 
     # ---- 3. risk band (rank based) and confidence ----
     order = t.sort_values(["score", "rhythm_ratio"], ascending=False).index
@@ -245,7 +273,7 @@ def main():
             r2 = ("High value, so a personal call is worth the time." if r["type"] == "save"
                   else "Lower value, so a short text is enough.")
         elif r["type"] == "grow":
-            r1 = f"Active and on their normal rhythm. They {r['why_product']} but have no {r['candidate']}."
+            r1 = f"Active and on their normal rhythm. They {r['why_product']} but have no {BANC.get(r['candidate'], r['candidate'])}."
             r2 = "High value, so one product conversation is worth the time."
         else:
             r1 = "Active and on their normal rhythm."
@@ -253,6 +281,19 @@ def main():
                   else "Lower value, so contact would cost more than it earns.")
         return pd.Series([r1, r2])
     t[["reason_1", "reason_2"]] = t.apply(reasons, axis=1)
+
+    # ---- 7b. silent alerts, how soon they may leave, revenue a month ----
+    # Alert thresholds are the IT Administrator's quiet thresholds (runtime.json), 30/60/90 by default
+    rt_path = out / "runtime.json"
+    q1, q2, q3 = (json.load(open(rt_path)).get("quiet_days") if rt_path.exists() else None) or [30, 60, 90]
+    t["alert"] = np.select([t["recency"] >= q3, t["recency"] >= q2, t["recency"] >= q1],
+                           [str(q3), str(q2), str(q1)], "")
+    win = t["score"].apply(lambda p: churn_window(p, cfg["quiet_days"]))
+    risky = t["type"].isin(["save", "warm"])
+    t["churn_days"] = np.where(risky, [w[0] for w in win], 0)
+    t["churn_window"] = np.where(risky, [w[1] for w in win], "")
+    t["revenue_pm_usd"] = (t["est_annual_revenue_usd"] / 12).round(2)
+    banc = lambda name: BANC.get(name, name)
 
     # ---- 8. masked ids, ordering, daily list ----
     t["masked_id"] = [hashlib.sha256((str(i) + cfg["salt"]).encode()).hexdigest()[:cfg["mask_len"]] for i in t.index]
@@ -274,12 +315,15 @@ def main():
         "history_txns": t["n_total"].astype(int), "last_txn_date": t["last"].dt.date,
         "customer_status": t["customer_status"], "kyc_status": t["kyc_status"], "risk_rating": t["risk_rating"],
         "eligible": t["eligible"], "blocked_reason": t["blocked_reason"], "offer_status": t["offer_status"],
-        "product_suggestion": t["product_suggestion"], "blocked_offer": t["blocked_offer"],
+        "product_suggestion": t["product_suggestion"].map(banc), "blocked_offer": t["blocked_offer"].map(banc),
         "reason_1": t["reason_1"], "reason_2": t["reason_2"], "in_daily_list": t["in_daily_list"],
         "home_branch_id": t["home_branch_id"], "home_branch": t["home_branch"],
         "native_currency": t["native_currency"],
         "balance_usd_est": t["balance_usd"].round(2),
         "est_annual_revenue_usd": t["est_annual_revenue_usd"],
+        "revenue_pm_usd": t["revenue_pm_usd"],
+        "products": t["held"].apply(lambda h: " | ".join(sorted(banc(x) for x in h))),
+        "alert": t["alert"], "churn_days": t["churn_days"], "churn_window": t["churn_window"],
         "went_quiet": t["y"].astype("Int64"),
     })
     q.to_csv(out / "queue.csv", index=False)
@@ -379,7 +423,7 @@ def main():
 
     # ---- 9. summary ----
     print(f"Loaded {health['rows']:,} rows, {health['customers']:,} customers, {health['date_min']} to {health['date_max']}")
-    print(f"Scored {len(q):,} customers on {cfg['asof']}; quiet rate {t['y'].mean():.3f}" if auc else f"Scored {len(q):,} customers")
+    print(f"Scored {len(q):,} customers on {cfg['asof']}; quiet rate {t['y'].mean():.3f}" if auc is not None else f"Scored {len(q):,} customers")
     print("Replay ROC-AUC:", "n/a" if auc is None else f"{auc:.3f}  (paper reports 0.920 on the real file)")
     print("\nTypes:\n" + q["type"].value_counts().reindex(list(TYPE_ORDER)).to_string())
     print(f"\nEligible for an offer: {int(q['eligible'].sum()):,} of {len(q):,}")

@@ -13,7 +13,7 @@
 </head>
 
 <body>
-    <!-- Same sidebar as the IT Administrator page: the RM's sections -->
+    <!-- Sidebar: the BancABC mark at the top, then the RM's sections -->
     <nav class="side neu-glass" id="nav" aria-label="Main">
         <div class="logo" title="BancABC"><img src="/assets/images/logo-two-mark.png" alt="BancABC"></div>
         <a data-v="calls" class="on"><i class="ri-phone-line"></i>Calls</a>
@@ -24,7 +24,7 @@
     </nav>
 
     <div class="content">
-        <!-- Same hero as the IT Administrator page -->
+        <!-- Same hero as the IT Administrator page. One row: logo, then branch, data date and saved today -->
         <section class="hero">
             <div class="ribbon" aria-hidden="true"></div>
             <div class="hero-t">
@@ -50,6 +50,14 @@
         <div class="body" id="v-calls">
             <section class="card list">
                 <div class="list-h"><b style="font-weight:400">Today's calls</b><span id="shown"></span></div>
+                <div class="filters">
+                    <label class="search"><i class="ri-search-line"></i><input id="q" type="search"
+                            placeholder="Search customer code, segment or product" aria-label="Search"></label>
+                    <a class="btn btn-ghost" id="report" href="/api/rm/report"
+                        title="Save now and Keep warm customers, as a CSV. Codes only, no names"><i
+                            class="ri-download-2-line"></i>My high-risk clients</a>
+                </div>
+                <div class="alerts" id="alerts" role="group" aria-label="Silent alerts"></div>
                 <div class="rows scroll" id="rows"></div>
             </section>
             <aside class="card detail scroll" id="detail">

@@ -123,9 +123,20 @@ def listing(t, limit):
     return NONLEAVE[:limit] if t == "all" else BY_TYPE[t][:limit]
 
 RM_ROLES = ("rm",)
+# An RM may only call these. Everything else under /api/ is bank-wide and answers them with 403.
+RM_OPEN = {"/api/rm/queue", "/api/rm/followups", "/api/rm/numbers", "/api/rm/report", "/api/settings",
+           "/api/agent/status"}
+RM_BY_ID = ("/api/customer/", "/api/trace/")    # allowed only for a customer in the RM's own branch
+
+
+def in_branch(me, mid):
+    """The queue row for this customer if it belongs to the RM's branch, otherwise None."""
+    row = BY_ID.get(str(mid or ""))
+    return row if row and row.get("home_branch") == me.get("branch") else None
 RM_FIELDS = ["rank", "masked_id", "segment", "type", "action", "risk_band", "score", "confidence", "reason_1", "reason_2",
              "product_suggestion", "offer_status", "eligible", "blocked_reason", "native_currency",
-             "balance_usd_est", "est_annual_revenue_usd"]
+             "balance_usd_est", "est_annual_revenue_usd", "revenue_pm_usd", "products", "alert", "churn_days",
+             "churn_window", "days_quiet", "usual_gap_days", "txns_30d", "txns_90d", "last_txn_date", "signal"]
 _CONTACTS = None
 
 
@@ -134,16 +145,68 @@ def _cell(v):
     return None if v in (None, "") else v
 
 
+def branch_rms(branch):
+    """Approved Relationship Managers in a branch, by name. Sets the order customers are dealt in."""
+    with db() as c:
+        rows = c.execute("SELECT name FROM users WHERE role='rm' AND branch=? AND status='approved' "
+                         "ORDER BY username", (branch,)).fetchall()
+    return [r["name"] for r in rows]
+
+
+def deal(branch_rows, rms, claims):
+    """Deal the branch's customers out in rank order: RM 1 gets rank 1, RM 2 gets rank 2, and so on.
+    A customer an RM has claimed stays with that RM and is skipped in the deal."""
+    owner, unclaimed = {}, []
+    for r in branch_rows:
+        if r["masked_id"] in claims:
+            owner[r["masked_id"]] = claims[r["masked_id"]]
+        else:
+            unclaimed.append(r)
+    for i, r in enumerate(unclaimed):
+        owner[r["masked_id"]] = rms[i % len(rms)] if rms else ""
+    return owner
+
+
 def rm_queue(me):
-    """The whole branch, ranked, with counts for every group (leave alone included), as the old dashboard shows them.
-    The whole branch is sent so every filter works. Revenue fields are estimates."""
-    branch = [r for r in Q if r.get("home_branch") == me["branch"]]
-    counts = {"all": len(branch)}
+    """This RM's share of the branch, ranked. The branch's customers are dealt out between its RMs.
+    Branch average (ARPU) and the branch total are for the whole branch. Revenue fields are estimates."""
+    branch = sorted([r for r in Q if r.get("home_branch") == me["branch"]], key=lambda r: r["rank"])
+    rms = branch_rms(me["branch"])
+    with db() as c:
+        claims = {r["masked_id"]: r["assignee"] for r in c.execute("SELECT masked_id, assignee FROM assignments")}
+    owner = deal(branch, rms, claims)
+    mine = [r for r in branch if owner.get(r["masked_id"]) == me["name"]]
+    counts = {"all": len(mine), "branch_all": len(branch), "rms_in_branch": len(rms)}
     for t in ("save", "warm", "grow", "leave"):
-        counts[t] = sum(1 for r in branch if r.get("type") == t)
-    return {"branch": me["branch"], "counts": counts, "daily_limit": LIMIT,
+        counts[t] = sum(1 for r in mine if r.get("type") == t)
+    for a in ("30", "60", "90"):
+        counts["a" + a] = sum(1 for r in mine if (r.get("alert") or "").split(".")[0] == a)
+    revs = [float(r.get("revenue_pm_usd") or 0) for r in branch]
+    at_risk = [r for r in mine if r.get("type") in ("save", "warm")]
+    return {"branch": me["branch"], "asof": META["asof"], "counts": counts, "daily_limit": LIMIT,
+            "arpu_usd_pm": round(sum(revs) / len(revs), 2) if revs else 0,
+            "revenue_at_risk_usd_12m": round(sum(float(r.get("est_annual_revenue_usd") or 0) for r in at_risk), 0),
             "estimate_note": "Revenue figures are estimates",
-            "rows": [{k: _cell(r.get(k)) for k in RM_FIELDS} for r in branch]}
+            "rows": [{k: _cell(r.get(k)) for k in RM_FIELDS} for r in mine]}
+
+
+REPORT_COLS = [("Customer", "masked_id"), ("Segment", "segment"), ("Call type", "type"), ("What to do", "action"),
+               ("Days silent", "days_quiet"), ("Silent alert (days)", "alert"), ("Likely to leave", "churn_window"),
+               ("Revenue a month USD (est.)", "revenue_pm_usd"), ("Revenue lost in a year if they leave USD (est.)",
+               "est_annual_revenue_usd"), ("Products", "products"), ("Suggested product", "product_suggestion"),
+               ("Currency", "native_currency")]
+
+
+def rm_report(me):
+    """My high-risk clients (Save now and Keep warm) as CSV, ranked. Masked IDs only, no names or numbers."""
+    rows = [r for r in Q if r.get("home_branch") == me["branch"] and r.get("type") in ("save", "warm")]
+    label = {"save": "Save now", "warm": "Keep warm"}
+    buf = io.StringIO(); w = csv.writer(buf)
+    w.writerow([h for h, _ in REPORT_COLS])
+    for r in rows:
+        w.writerow([label.get(r[k], r[k]) if k == "type" else (r.get(k) or "").split(".")[0] if k == "alert"
+                    else r.get(k, "") for _, k in REPORT_COLS])
+    return buf.getvalue(), len(rows)
 
 
 def contacts():
@@ -453,7 +516,13 @@ class H(BaseHTTPRequestHandler):
         self.send(302, b"", "text/plain", headers=[("Location", where)])
 
     def home_for(self, me):
-        return "/" if not me else ("/admin" if me["role"] in ADMIN_ROLES else "/app")
+        if not me: return "/"
+        return {"it_admin": "/admin", "rm": "/rm"}.get(me["role"], "/app")
+
+    def rm_denied(self, me, what):
+        """Record and refuse an RM reaching outside their branch."""
+        self.log(me["username"], "denied", what, f"outside {me.get('branch') or 'their branch'}")
+        return self.send(403, {"error": "That is outside your branch"})
 
     def session_cookie(self, token):
         return (f"c404_session={token}; Path=/; HttpOnly; SameSite=Strict; "
@@ -465,15 +534,18 @@ class H(BaseHTTPRequestHandler):
             if p in ("/", "/index.html"):
                 return self.send(200, (HERE / "index.html").read_bytes(), "text/html")
             if p in ("/rm", "/rm.html"):
+                me = self.who()
+                if not me or me["role"] not in RM_ROLES:
+                    return self.redirect(self.home_for(me))
                 return self.send(200, (HERE / "rm.html").read_bytes(), "text/html")
             if p in ("/admin", "/admin.html"):
                 me = self.who()
                 if not me or me["role"] not in ADMIN_ROLES:
                     return self.redirect(self.home_for(me))
                 return self.send(200, (HERE / "admin.html").read_bytes(), "text/html")
-            if p in ("/app", "/app.html"):
+            if p in ("/app", "/app.html"):   # the bank-wide dashboard: Marketing only, RMs have /rm
                 me = self.who()
-                if not me or me["role"] not in DATA_ROLES:
+                if not me or me["role"] not in DATA_ROLES or me["role"] in RM_ROLES:
                     return self.redirect(self.home_for(me))
                 return self.send(200, (HERE / "app.html").read_bytes(), "text/html")
             if p.startswith("/assets/"):
@@ -487,7 +559,10 @@ class H(BaseHTTPRequestHandler):
                     return self.send(200, f.read_bytes(), CONTENT_TYPES.get(f.suffix[1:], "application/octet-stream"))
                 return self.send(404, {"error": "not found"})
             if p.startswith("/charts/"):
-                if not self.require(DATA_ROLES): return
+                me = self.require(DATA_ROLES)
+                if not me: return
+                if me["role"] in RM_ROLES and not in_branch(me, p.rsplit("/", 1)[-1][:8]):
+                    return self.rm_denied(me, p)
                 name = p.rsplit("/", 1)[-1]
                 f = OUT / "charts" / name
                 if re.fullmatch(r"[0-9a-f]{8}_(timeline|contrib)\.svg", name) and f.exists():
@@ -525,7 +600,14 @@ class H(BaseHTTPRequestHandler):
                     return self.send(200, {"rows": rows, "actions": accounts.AUDIT_ACTIONS})
                 return self.send(404, {"error": "not found"})
             # ---- everything below is customer data: Relationship Managers and Marketing only ----
-            if p.startswith("/api/") and not self.require(DATA_ROLES): return
+            if p.startswith("/api/"):
+                me = self.require(DATA_ROLES)
+                if not me: return
+                # Branch lock: an RM only reaches their own branch, whatever URL they type
+                if me["role"] in RM_ROLES and p not in RM_OPEN:
+                    by_id = next((x for x in RM_BY_ID if p.startswith(x)), None)
+                    if not by_id or not in_branch(me, p.rsplit("/", 1)[1]):
+                        return self.rm_denied(me, p)
             if p == "/api/report/eod": return self.send(200, build_eod_html(), "text/html")
             if p == "/api/queue": return self.send(200, api_queue(qs))
             if p == "/api/rm/followups":
@@ -540,6 +622,14 @@ class H(BaseHTTPRequestHandler):
                 me = self.require(RM_ROLES)
                 if not me: return
                 return self.send(200, rm_queue(me))
+            if p == "/api/rm/report":
+                me = self.require(RM_ROLES)
+                if not me: return
+                body, n = rm_report(me)
+                self.log(me["username"], "report_export", me["branch"], f"My high-risk clients, {n} rows")
+                name = f"churn404-high-risk-{me['branch'].lower().replace(' ', '-')}-{TODAY()}.csv"
+                return self.send(200, body.encode(), "text/csv",
+                                 headers=[("Content-Disposition", f'attachment; filename="{name}"')])
             if p == "/api/customers": return self.send(200, api_customers(qs))
             if p.startswith("/api/customer/"):
                 r = BY_ID.get(p.rsplit("/", 1)[1])
@@ -662,12 +752,16 @@ class H(BaseHTTPRequestHandler):
             if self.path == "/api/action":
                 me = self.require(RM_ROLES)
                 if not me: return
-                r = BY_ID.get(body.get("masked_id"))
+                r = in_branch(me, body.get("masked_id"))
+                if not r and body.get("masked_id") in BY_ID:
+                    return self.rm_denied(me, f"action {body.get('masked_id')}")
                 if not r or r["type"] == "leave":
                     return self.send(400, {"error": "unknown customer or no contact needed"})
                 code, res = save_action(r, body, me["name"])
                 return self.send(code, res)
             if self.path == "/api/agent":
+                if me["role"] in RM_ROLES:   # this assistant searches the whole bank; the RM gets a branch-only one
+                    return self.rm_denied(me, "/api/agent")
                 try:
                     res = local_ai.answer(AI_TOOLS, body.get("messages") or [], body.get("open_id"), LOCAL_MODEL)
                 except Exception as e:
@@ -675,6 +769,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, res)
             if self.path == "/api/assign":
                 r = BY_ID.get(body.get("masked_id"))
+                if me["role"] in RM_ROLES and r and not in_branch(me, r["masked_id"]):
+                    return self.rm_denied(me, f"assign {r['masked_id']}")
                 if not r or r["type"] == "leave":
                     return self.send(400, {"error": "unknown customer or no contact needed"})
                 name = str(body.get("assignee") or me["name"])[:60]

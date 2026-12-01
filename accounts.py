@@ -52,6 +52,8 @@ AUDIT_ACTIONS = {
     "approved": "Approved access", "rejected": "Rejected access", "role_changed": "Changed role or branch",
     "disabled": "Disabled account", "reinstated": "Reinstated account", "sessions_ended": "Ended sessions",
     "settings": "Changed a setting", "denied": "Access denied", "audit_export": "Exported audit log",
+    "reveal": "Revealed name and number", "reveal_denied": "Reveal refused",
+    "report_export": "Downloaded a report",
 }
 
 
