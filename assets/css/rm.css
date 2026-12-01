@@ -214,7 +214,7 @@ html[data-theme="dark"] .row.on {
 }
 
 .sec {
-    margin: 14px 0 6px;
+    margin: 12px 0 6px;
     font-size: 13px;
     color: var(--muted);
     font-weight: 700;
@@ -274,7 +274,7 @@ html[data-theme="dark"] .row.on {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-top: 14px;
+    margin-top: 12px;
     font-size: 13px;
     font-weight: 700;
     color: var(--muted);
@@ -295,8 +295,8 @@ html[data-theme="dark"] .row.on {
 .btns {
     display: grid;
     grid-template-columns: 1fr;
-    gap: 8px;
-    margin-top: 12px;
+    gap: 12px;
+    margin-top: 10px;
 }
 
 .btn {
@@ -319,12 +319,36 @@ html[data-theme="dark"] .row.on {
     border-color: var(--navy);
 }
 
+/* Save: the same gold as "Request access" on the landing page */
 .btn.go {
     width: 100%;
-    margin-top: 14px;
-    background: linear-gradient(135deg, #F7E7A1, #E4C35B 50%, #C9A23A);
+    margin-top: 12px;
+    padding: .75rem 1.5rem;
+    background: linear-gradient(135deg, #F7E7A1 0%, #E4C35B 50%, #C9A23A 100%);
+    color: #0F2440;
+    border: 1px solid transparent;
+    box-shadow:
+        0 0 .3rem var(--shadow-dark),
+        5px 5px .5rem var(--shadow-light),
+        5px 5px .6rem var(--shadow-dark),
+        inset 1px 1px #fff,
+        inset -1px -1px #fff;
+}
+
+.btn.go:hover {
+    background: linear-gradient(135deg, #FBEDB4 0%, #EACB6A 50%, #D4AD45 100%);
+}
+
+/* Plain buttons: the same raised glass as "Log in" on the landing page */
+.btn.neu {
+    padding: .7rem 1.2rem;
+    background: var(--glass-card);
+    border: 1px solid var(--glass-border);
     color: var(--ink);
-    border-color: transparent;
+}
+
+.btn.neu:hover {
+    border-color: var(--glass-border);
 }
 
 .toast {
@@ -586,4 +610,126 @@ html[data-theme="dark"] .prods span {
 
 .ai-about[hidden] {
     display: none;
+}
+
+/* ----- short customer card: two buttons in a row, date and outcome side by side ----- */
+.btns.two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* The two buttons share the row, so they stay inside the card and wrap their text if they must */
+.btns .btn {
+    min-width: 0;
+    padding: .65rem .7rem;
+    font-size: 13px;
+    line-height: 1.2;
+    white-space: normal;
+    text-align: center;
+}
+
+.pair {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr);
+    gap: 8px;
+}
+
+.pair .field {
+    min-width: 0;
+    padding-left: 10px;
+    padding-right: 8px;
+    font-size: 13.5px;
+}
+
+.contact:empty {
+    margin: 0;
+}
+
+/* ----- the "More details" modal ----- */
+.modal-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    background: rgba(8, 20, 40, .55);
+}
+
+.modal-scrim[hidden] {
+    display: none;
+}
+
+.modal {
+    width: min(460px, 100%);
+    max-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    border-radius: 22px;
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    box-shadow: 0 24px 60px -20px rgba(8, 20, 40, .6);
+}
+
+.modal-h {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 18px 20px 12px;
+}
+
+.modal-h h2 {
+    flex: 1;
+    margin: 0;
+    font-family: Manrope, sans-serif;
+    font-size: 20px;
+}
+
+.modal-x {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--navy-tint);
+    color: var(--navy);
+    font-size: 18px;
+    cursor: pointer;
+}
+
+html[data-theme="dark"] .modal-x {
+    color: #fff;
+}
+
+.modal-b {
+    padding: 0 20px 20px;
+    overflow-y: auto;
+}
+
+body.modal-open {
+    overflow: hidden;
+}
+
+.script {
+    font-size: 13.5px;
+    line-height: 1.5;
+}
+
+/* Abby's bubble stays narrow enough to clear the customer card */
+.ai-bubble {
+    max-width: min(200px, calc(100vw - 32px));
+}
+
+/* Outcome dropdown: the Remix arrow from admin.css, inset from the edge instead of the native one */
+.pair .sel {
+    display: flex;
+    min-width: 0;
+    margin-top: 8px;
+}
+
+.pair .sel select {
+    width: 100%;
+    margin-top: 0;
+    padding-right: calc(var(--arrow-right) + var(--arrow-size) + 8px);
 }

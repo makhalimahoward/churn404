@@ -249,8 +249,8 @@
     return `${hi} ${ask}${offer ? ` When it suits you, I would also like to tell you about our ${offer}.` : ""}`;
   }
 
-  function fact(icon, label, value, sub) {
-    return `<div class="fact"><i class="${icon}"></i><div><small>${label}</small><b>${value}</b>${sub ? `<span>${sub}</span>` : ""}</div></div>`;
+  function fact(icon, label, value, sub, wide) {
+    return `<div class="fact${wide ? " fact-wide" : ""}"><i class="${icon}"></i><div><small>${label}</small><b>${value}</b>${sub ? `<span>${sub}</span>` : ""}</div></div>`;
   }
 
   // Revenue a month, with the branch average marked on the same bar
@@ -263,14 +263,100 @@
         ? `${(pm / arpu).toFixed(1)} times the branch average`
         : "Below the branch average"
       : "";
+    const cap = arpu ? `${note} (${usd(arpu)})` : "";
     return `<div class="fact fact-wide"><i class="ri-money-dollar-circle-line"></i><div>
       <small>Revenue a month</small><b>${usd(pm)}</b>
       <div class="vsbar" aria-hidden="true"><span style="width:${mine}%"></span><em style="left:${avg}%"></em></div>
-      <span>${note}${arpu ? ` · branch average ${usd(arpu)}` : ""}</span>
+      <span class="cap">${cap}</span>
     </div></div>`;
   }
 
+  // The full picture lives in a modal, so the card itself stays short
+  function detailsHTML(r) {
+    const t = T[r.type] || T.leave;
+    const offer =
+      r.product_suggestion && r.product_suggestion !== "None"
+        ? r.product_suggestion
+        : "";
+    const pm = Number(r.revenue_pm_usd) || 0;
+    const products = String(r.products || "")
+      .split("|")
+      .map((x) => x.trim())
+      .filter(Boolean);
+    const at = r.type === "save" || r.type === "warm";
+    return `
+      <div class="facts">
+        ${fact("ri-time-line", "Last activity", silentLine(r), alertBadge(r), true)}
+        ${revFact(pm)}
+        ${fact("ri-run-line", "Likely to leave", at && r.churn_window ? esc(r.churn_window) : "Not at risk now", at ? "If nothing changes" : "")}
+        ${fact("ri-funds-line", "Lost in a year", usd(r.est_annual_revenue_usd), "Estimate, if they leave")}
+      </div>
+      <p class="sec"><i class="ri-wallet-3-line"></i>Products they hold</p>
+      <div class="prods">${products.length ? products.map((p) => `<span>${esc(p)}</span>`).join("") : '<span class="none">None recorded</span>'}</div>
+      <div class="offer ${offer ? "ok" : ""}"><i class="${offer ? "ri-gift-line" : "ri-information-line"}"></i>
+        <div><b>${offer ? "Recommended BancABC product" : "No product to offer"}</b>${offer ? esc(offer) : r.blocked_reason ? esc(r.blocked_reason) : "Nothing missing for how they bank."}</div>
+      </div>
+      <p class="why">${plural(Number(r.txns_30d) || 0, "transaction")} in the last 30 days, ${Number(r.txns_90d) || 0} in the last 90. Last on ${esc(r.last_txn_date || "n/a")}.</p>`;
+  }
+
+  let modalEl = null;
+  function closeModal() {
+    if (!modalEl || modalEl.hidden) return;
+    modalEl.hidden = true;
+    document.body.classList.remove("modal-open");
+    const b = $("#moreBtn");
+    if (b) b.focus();
+  }
+  function openModal() {
+    if (!current) return;
+    if (!modalEl) {
+      modalEl = document.createElement("div");
+      modalEl.className = "modal-scrim";
+      modalEl.hidden = true;
+      modalEl.innerHTML = `<section class="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+        <header class="modal-h"><h2 id="mTitle"></h2><span id="mChip"></span>
+          <button class="modal-x" id="mClose" type="button" aria-label="Close"><i class="ri-close-line"></i></button></header>
+        <div class="modal-b" id="mBody"></div></section>`;
+      document.body.appendChild(modalEl);
+      modalEl.addEventListener("click", (e) => {
+        if (e.target === modalEl || e.target.closest("#mClose")) closeModal();
+      });
+    }
+    const t = T[current.type] || T.leave;
+    $("#mTitle").textContent = current.masked_id;
+    $("#mChip").innerHTML =
+      `<span class="chip ${esc(current.type)}"><i class="${t.icon}"></i>${t.label}</span>`;
+    $("#mBody").innerHTML = detailsHTML(current);
+    modalEl.hidden = false;
+    document.body.classList.add("modal-open");
+    $("#mClose").focus();
+  }
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("#moreBtn")) openModal();
+  });
+
+  // Dropdown arrow flips while the list is open (same approach as admin.js)
+  const setOpen = (sel, on) => sel && sel.classList.toggle("open", on);
+  document.addEventListener("click", (e) => {
+    const sel = e.target.closest(".sel");
+    if (sel && e.button === 0) setOpen(sel, !sel.classList.contains("open"));
+  });
+  ["change", "focusout"].forEach((ev) =>
+    document.addEventListener(ev, (e) =>
+      setOpen(e.target.closest && e.target.closest(".sel"), false),
+    ),
+  );
+  document.addEventListener("keydown", (e) => {
+    const sel = e.target.closest && e.target.closest(".sel");
+    if (sel && (e.key === "Escape" || e.key === "Tab")) setOpen(sel, false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeModal();
+  });
+
   function openCustomer(id) {
+    if (modalEl) modalEl.hidden = true;
+    document.body.classList.remove("modal-open");
     current = rows.find((r) => r.masked_id === id);
     if (!current) return toast("That customer is not in your branch");
     show("calls");
@@ -298,43 +384,30 @@
 
       <div class="todo"><i class="${t.icon2}"></i><div><small>What to do</small><b>${esc(r.action || t.act)}</b></div></div>
 
-      <div class="facts">
-        ${fact("ri-time-line", "Last activity", silentLine(r), alertBadge(r))}
-        ${fact("ri-run-line", "Likely to leave", at && r.churn_window ? esc(r.churn_window) : "Not at risk now", at ? "If nothing changes" : "")}
-        ${revFact(pm)}
-        ${fact("ri-funds-line", "Lost in a year if they leave", usd(r.est_annual_revenue_usd), "Estimate")}
-      </div>
-
-      <p class="sec"><i class="ri-wallet-3-line"></i>Products they hold</p>
-      <div class="prods">${products.length ? products.map((p) => `<span>${esc(p)}</span>`).join("") : '<span class="none">None recorded</span>'}</div>
-
-      <div class="offer ${offer ? "ok" : ""}"><i class="${offer ? "ri-gift-line" : "ri-information-line"}"></i>
-        <div><b>${offer ? "Recommended BancABC product" : "No product to offer"}</b>${offer ? esc(offer) : r.blocked_reason ? esc(r.blocked_reason) : "Nothing missing for how they bank."}</div>
-      </div>
-
       ${
         r.type === "leave"
           ? ""
           : `<p class="sec"><i class="ri-chat-quote-line"></i>What to say</p>
-      <div class="script">${esc(script(r, offer))}</div>`
+      <div class="script">${esc(script(r, offer))}</div>
+      <div class="btns"><button class="btn ghost neu neu-pill neu-glass" id="copyBtn" type="button"><i class="ri-file-copy-line"></i>Copy wording</button></div>`
       }
 
-      <p class="why">${plural(Number(r.txns_30d) || 0, "transaction")} in the last 30 days, ${Number(r.txns_90d) || 0} in the last 90. Last on ${esc(r.last_txn_date || "n/a")}.</p>
-
-      <div class="contact" id="contact">
-        <button class="btn ghost" id="contactBtn" type="button"><i class="ri-eye-line"></i>Show name and number</button>
+      <div class="btns two">
+        <button class="btn ghost neu neu-pill neu-glass" id="contactBtn" type="button"><i class="ri-eye-line"></i>Show contact</button>
+        <button class="btn ghost neu neu-pill neu-glass" id="moreBtn" type="button"><i class="ri-information-line"></i>More details</button>
       </div>
+      <div class="contact" id="contact"></div>
 
-      <div class="foot"><i class="ri-bookmark-line"></i>Follow-up date</div>
-      <input class="field" id="fdate" type="date" min="${today()}" value="${today()}" aria-label="Follow-up date">
-      <select class="field" id="outcome" aria-label="Outcome">
-        ${Object.entries(OUTCOMES)
-          .map(([k, o]) => `<option value="${k}">${esc(o.label)}</option>`)
-          .join("")}
-      </select>
-      <textarea class="field" id="fnote" rows="2" maxlength="200" placeholder="A short note (optional)"></textarea>
-
-      ${r.type === "leave" ? "" : `<div class="btns"><button class="btn ghost" id="copyBtn" type="button"><i class="ri-file-copy-line"></i>Copy wording</button></div>`}
+      <div class="foot"><i class="ri-bookmark-line"></i>After the call</div>
+      <div class="pair">
+        <input class="field" id="fdate" type="date" min="${today()}" value="${today()}" aria-label="Follow-up date">
+        <span class="sel"><select class="field" id="outcome" aria-label="Outcome">
+          ${Object.entries(OUTCOMES)
+            .map(([k, o]) => `<option value="${k}">${esc(o.label)}</option>`)
+            .join("")}
+        </select><i class="ri-arrow-down-s-line" aria-hidden="true"></i></span>
+      </div>
+      <textarea class="field" id="fnote" rows="1" maxlength="200" placeholder="A short note (optional)"></textarea>
       <button class="btn go" id="saveBtn" type="button"><i class="ri-check-line"></i>Save</button>`;
   }
 
