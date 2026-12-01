@@ -1,0 +1,42 @@
+{
+  "default_data_path": "BancABC_2026.csv",
+  "asof": "2026-08-01",
+  "train_dates": [
+    "2026-02-01",
+    "2026-05-03"
+  ],
+  "quiet_days": 90,
+  "daily_limit": 50,
+  "bands": {
+    "high": 0.3,
+    "medium": 0.2
+  },
+  "at_risk_bands": [
+    "High",
+    "Medium"
+  ],
+  "value": {
+    "high_threshold": 60,
+    "weights": {
+      "income": 0.4,
+      "usd90": 0.4,
+      "products": 0.2
+    }
+  },
+  "confidence": {
+    "not_enough_evidence_below": 12,
+    "medium_from": 15,
+    "high_from": 19
+  },
+  "product_window_days": 180,
+  "product_min_events": 3,
+  "mask_len": 8,
+  "salt": "change-this-to-any-private-text",
+  "trace_limit": 0,
+  "staff_name": "Relationship manager",
+  "ai_mode": "smart",
+  "revenue": {
+    "margin_pct": 2.0,
+    "monthly_fee_usd": 1.0
+  }
+}

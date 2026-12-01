@@ -30,6 +30,7 @@ CHIPS = [
 ]
 
 CUSTOMER_CHIPS = [
+    {"label": "What to say", "text": "what should i say to them?"},
     {"label": "Value score", "text": "how is the value score worked out?"},
     {"label": "Why on the list?", "text": "why is this customer on the list?"},
     {"label": "Risk working", "text": "show me how the risk score was worked out"},
@@ -81,9 +82,12 @@ TOPIC_WORDS = {
     "type": ["type", "category", "action", "what to do", "call type", "save now", "keep warm", "grow", "leave alone"],
     "segment": ["segment", "retail", "sme", "corporate", "trust", "ngo"],
     "currency": ["currency", "banks in", "zwg", "gbp", "eur", "zar"],
+    "next": ["what should i say", "what do i say", "what to say", "what can i say", "say to", "script", "talk to",
+             "talking points", "approach", "next step", "next steps", "what next", "pitch", "conversation",
+             "tell him", "tell her", "tell them", "call him", "call her", "call them", "how do i start", "opening", "do next", "what now", "what do i do"],
     "about": ["who is", "tell me about", "summary of", "about them", "about this customer", "profile", "overview"],
 }
-PRIORITY = ["value", "score", "offer", "churn", "replay", "case", "model", "revenue", "silence",
+PRIORITY = ["next", "value", "score", "offer", "churn", "replay", "case", "model", "revenue", "silence",
             "transactions", "products", "band", "type", "why", "segment", "currency", "about"]
 
 MODEL_NAMES = {
@@ -602,6 +606,41 @@ def _segment_answer(c):
            f"and is at {r.get('home_branch')}."
 
 
+def _next_answer(c):
+    """What to say and do on the call. Built only from fields in the record, in the same wording as the call card."""
+    r = c["record"]
+    typ = r.get("type")
+    if typ == "leave":
+        return (f"**{r['masked_id']}** is Leave alone, so no call is needed. "
+                f"{r.get('action') or 'Nothing to do for now.'}")
+    offer = r.get("product_suggestion")
+    offer = offer if offer and offer != "None" else ""
+    hi = f"Good day, this is [your name] from BancABC {r.get('home_branch') or ''} branch."
+    if typ == "grow":
+        say = (f"{hi} Thank you for banking with us. Looking at how you bank, I think our {offer} could suit you. "
+               "May I tell you about it?") if offer else \
+              f"{hi} Thank you for banking with us. I wanted to check that our services still suit you."
+    else:
+        say = (f"{hi} We noticed you have not used your account for a while, and I wanted to check that "
+               "everything is fine and see how we can help."
+               + (f" When it suits you, I would also like to tell you about our {offer}." if offer else ""))
+    lines = [f"**{r['masked_id']}** is {LABEL.get(typ, typ)}. What to do: {r.get('action') or 'follow the call card'}."]
+    why = [r[k] for k in ("reason_1", "reason_2") if r.get(k)]
+    if why:
+        lines.append("Why you are calling:")
+        lines += [f"- {w}" for w in why]
+    lines.append("What you could say:")
+    lines.append(f"> {say}")
+    if offer:
+        lines.append(f"Offer: {offer}.")
+    elif r.get("blocked_offer"):
+        lines.append(f"Do not offer {r['blocked_offer']} yet: {r.get('blocked_reason') or 'it is blocked'}.")
+    case = r.get("open_case")
+    if case:
+        lines.append("There is an open follow-up on this customer. Check it before you call.")
+    return "\n".join(lines)
+
+
 def _about_answer(c, note):
     return _record_summary(c, note)
 
@@ -611,7 +650,7 @@ ANSWERS = {
     "silence": _silence_answer, "transactions": _transactions_answer, "revenue": _revenue_answer,
     "offer": _offer_answer, "model": _model_answer, "case": _case_answer, "replay": _replay_answer,
     "type": _type_answer, "products": _products_answer, "band": _band_answer,
-    "segment": _segment_answer, "currency": _segment_answer,
+    "segment": _segment_answer, "currency": _segment_answer, "next": _next_answer,
 }
 
 LAST = {}     # (RM name, masked ID) -> the last topic asked, so follow-ups make sense
