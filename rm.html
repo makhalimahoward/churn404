@@ -19,6 +19,7 @@
         <a data-v="calls" class="on"><i class="ri-phone-line"></i>Calls</a>
         <a data-v="followups"><i class="ri-bookmark-line"></i>Follow-ups<em id="fuCount" hidden></em></a>
         <a data-v="accounts"><i class="ri-shield-user-line"></i>Accounts<em id="acCount" hidden></em></a>
+        <a data-v="feedback"><i class="ri-chat-quote-line"></i>Feedback</a>
         <a data-v="numbers"><i class="ri-bar-chart-2-line"></i>Numbers</a>
         <button id="theme" type="button" aria-label="Toggle dark mode"><i class="ri-moon-line"></i>Theme</button>
         <button id="logout" type="button" aria-label="Log out"><i class="ri-logout-box-r-line"></i>Log out</button>
@@ -77,6 +78,13 @@
             <div class="list-h"><b style="font-weight:400">Accounts to look at</b><span id="acShown"></span></div>
             <div class="alerts" id="acFilters" role="group" aria-label="Account issues"></div>
             <div class="rows scroll" id="acRows"></div>
+        </section>
+
+        <!-- Feedback: what customers told the RMs in this branch -->
+        <section class="card list" id="v-feedback" hidden>
+            <div class="list-h"><b style="font-weight:400">What customers are saying</b><span id="fbShown"></span></div>
+            <div class="alerts" id="fbFilters" role="group" aria-label="Filter feedback"></div>
+            <div class="rows scroll" id="fbRows"></div>
         </section>
 
         <!-- My numbers: this week -->

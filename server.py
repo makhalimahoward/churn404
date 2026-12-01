@@ -40,6 +40,10 @@ RESOLVE_REASONS = ["Problem fixed", "Customer confirmed they are staying", "Cust
 KEEP_OPEN_REASONS = ["Needs another call", "Waiting on customer", "Raised a complaint", "Other"]
 LEFT_REASON = "Customer asked to leave"
 COMPLAINT_REASON = "Raised a complaint"
+# Customer feedback: what the RM heard. Lists kept short so the Customer Voice page stays readable
+FEEDBACK_COMPETITORS = ["NMB", "CBZ", "Stanbic", "FBC", "EcoCash", "Other"]
+FEEDBACK_INFLUENCERS = ["Self", "Family locally", "Family abroad", "Employer", "Friend"]
+FEEDBACK_TAGS = ["Fees", "Service", "App", "Remittances", "Branch distance"]
 # When a customer asks to leave, the RM also records why. Kept at the front of the note, so no new column
 LOST_REASONS = ["Fees", "Service", "Competitor", "Moved", "Other"]
 NOTE_SEP = " \u00b7 "
@@ -114,6 +118,14 @@ with db() as c:
 
 with db() as c:
     accounts.init(c)
+    c.execute("""CREATE TABLE IF NOT EXISTS feedback (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, masked_id TEXT NOT NULL, created_at TEXT NOT NULL,
+        staff TEXT NOT NULL, branch TEXT NOT NULL, competitor TEXT NOT NULL DEFAULT '',
+        influencer TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '')""")
+    try:
+        c.execute("ALTER TABLE feedback ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+    except sqlite3.OperationalError:
+        pass   # column already there
 
 def cases_map():
     with db() as c:
@@ -155,7 +167,7 @@ def listing(t, limit):
 
 RM_ROLES = ("rm",)
 # An RM may only call these. Everything else under /api/ is bank-wide and answers them with 403.
-RM_OPEN = {"/api/rm/queue", "/api/rm/followups", "/api/rm/numbers", "/api/rm/report", "/api/settings",
+RM_OPEN = {"/api/rm/queue", "/api/rm/followups", "/api/rm/feedback", "/api/rm/numbers", "/api/rm/report", "/api/settings",
            "/api/rm/assistant/status",
            "/api/agent/status"}
 RM_BY_ID = ("/api/customer/", "/api/trace/")    # allowed only for a customer in the RM's own branch
@@ -248,6 +260,18 @@ def contacts():
         p = OUT / "private" / "contacts.csv"
         _CONTACTS = {r["masked_id"]: r for r in csv.DictReader(open(p, encoding="utf-8"))} if p.exists() else {}
     return _CONTACTS
+
+
+def rm_feedback(me):
+    """Everything the RMs in this branch have logged, newest first. Masked IDs only."""
+    with db() as c:
+        found = [dict(r) for r in c.execute(
+            "SELECT id, masked_id, created_at, staff, competitor, influencer, tags, note FROM feedback "
+            "WHERE branch = ? ORDER BY id DESC LIMIT 300", (me["branch"],))]
+    for r in found:
+        r["tags"] = [t for t in r["tags"].split(",") if t]
+        r["segment"] = (BY_ID.get(r["masked_id"]) or {}).get("segment", "")
+    return {"branch": me["branch"], "rows": found}
 
 
 def rm_followups(me):
@@ -382,6 +406,28 @@ def save_action(r, body, staff=STAFF):
         c.execute("INSERT INTO actions (masked_id,type,action,outcome,staff,created_at) VALUES (?,?,?,?,?,?)",
                   (r["masked_id"], r["type"], ACTION_LABEL[status], outcome, staff, now))
     return 200, {"ok": True, "status": status}
+
+def feedback_summary():
+    """Customer voice across the bank, for Marketing. Counts only, masked IDs never leave the server."""
+    with db() as c:
+        rows = [dict(r) for r in c.execute("SELECT masked_id, staff, competitor, influencer, tags FROM feedback")]
+    def tally(key_fn):
+        out = {}
+        for r in rows:
+            for k in key_fn(r):
+                if k:
+                    out[k] = out.get(k, 0) + 1
+        return dict(sorted(out.items(), key=lambda kv: -kv[1]))
+    seg = lambda r: [BY_ID[r["masked_id"]].get("segment")] if r["masked_id"] in BY_ID else []
+    cur = lambda r: [BY_ID[r["masked_id"]].get("native_currency")] if r["masked_id"] in BY_ID else []
+    return {"total": len(rows),
+            "by_competitor": tally(lambda r: [r["competitor"]]),
+            "by_influencer": tally(lambda r: [r["influencer"]]),
+            "by_tag": tally(lambda r: r["tags"].split(",")),
+            "by_segment": tally(seg), "by_currency": tally(cur),
+            "demo_rows": sum(1 for r in rows if r.get("staff") == "DEMO"),
+            "note": "Age bands need date of birth, which is not in the queue yet."}
+
 
 def build_eod_html():
     """A printable end-of-day summary for today's list. Masked IDs only."""
@@ -596,6 +642,11 @@ class H(BaseHTTPRequestHandler):
                 if not me or me["role"] not in ADMIN_ROLES:
                     return self.redirect(self.home_for(me))
                 return self.send(200, (HERE / "admin.html").read_bytes(), "text/html")
+            if p in ("/voice", "/voice.html"):   # Customer Voice: Marketing only
+                me = self.who()
+                if not me or me["role"] != "marketing":
+                    return self.redirect(self.home_for(me))
+                return self.send(200, (HERE / "voice.html").read_bytes(), "text/html")
             if p in ("/app", "/app.html"):   # the bank-wide dashboard: Marketing only, RMs have /rm
                 me = self.who()
                 if not me or me["role"] not in DATA_ROLES or me["role"] in RM_ROLES:
@@ -661,6 +712,10 @@ class H(BaseHTTPRequestHandler):
                     by_id = next((x for x in RM_BY_ID if p.startswith(x)), None)
                     if not by_id or not in_branch(me, p.rsplit("/", 1)[1]):
                         return self.rm_denied(me, p)
+            if p == "/api/feedback/summary":   # Marketing only: aggregate customer voice, no customer rows
+                me = self.require(("marketing",))
+                if not me: return
+                return self.send(200, feedback_summary())
             if p == "/api/report/eod": return self.send(200, build_eod_html(), "text/html")
             if p == "/api/queue": return self.send(200, api_queue(qs))
             if p == "/api/rm/assistant/status":   # is the local model running, and is it installed?
@@ -671,6 +726,10 @@ class H(BaseHTTPRequestHandler):
                 me = self.require(RM_ROLES)
                 if not me: return
                 return self.send(200, rm_followups(me))
+            if p == "/api/rm/feedback":
+                me = self.require(RM_ROLES)
+                if not me: return
+                return self.send(200, rm_feedback(me))
             if p == "/api/rm/numbers":
                 me = self.require(RM_ROLES)
                 if not me: return
@@ -806,6 +865,26 @@ class H(BaseHTTPRequestHandler):
                 self.log(me["username"], "reveal", mid, "name and number shown to the relationship manager")
                 return self.send(200, {"masked_id": mid, "legal_name": c["legal_name"],
                                        "mobile_number": c["mobile_number"]})
+            if self.path == "/api/rm/feedback":   # what the customer said about competitors, family and topics
+                me = self.require(RM_ROLES)
+                if not me: return
+                r = in_branch(me, body.get("masked_id"))
+                if not r:
+                    return self.rm_denied(me, f"feedback {body.get('masked_id')}")
+                comp = str(body.get("competitor") or "")
+                inf = str(body.get("influencer") or "")
+                tags = [t for t in (body.get("tags") or []) if t in FEEDBACK_TAGS]
+                if comp and comp not in FEEDBACK_COMPETITORS: return self.send(400, {"error": "unknown competitor"})
+                if inf and inf not in FEEDBACK_INFLUENCERS: return self.send(400, {"error": "unknown influencer"})
+                fnote = str(body.get("note") or "").strip()[:300]
+                if not (comp or inf or tags or fnote): return self.send(400, {"error": "choose at least one thing to record"})
+                with db() as c:
+                    c.execute("INSERT INTO feedback (masked_id, created_at, staff, branch, competitor, influencer, tags, note) "
+                              "VALUES (?,?,?,?,?,?,?,?)",
+                              (r["masked_id"], time.strftime("%Y-%m-%d %H:%M:%S"), me["name"], me["branch"],
+                               comp, inf, ",".join(tags), fnote))
+                self.log(me["username"], "feedback", r["masked_id"], f"competitor {comp or '-'}, influencer {inf or '-'}")
+                return self.send(200, {"ok": True})
             if self.path == "/api/action":
                 me = self.require(RM_ROLES)
                 if not me: return

@@ -54,6 +54,23 @@
   };
 
   // Outcomes an RM can save. Each maps to a reason the server already accepts
+  // What the customer said, recorded next to the outcome. Feeds the Customer Voice page
+  const FB_COMP = ["NMB", "CBZ", "Stanbic", "FBC", "EcoCash", "Other"];
+  const FB_INF = [
+    "Self",
+    "Family locally",
+    "Family abroad",
+    "Employer",
+    "Friend",
+  ];
+  const FB_TAG = ["Fees", "Service", "App", "Remittances", "Branch distance"];
+  const pick = (id, label, list) =>
+    `<span class="sel"><select class="field" id="${id}" aria-label="${label}"><option value="">${label}</option>${list
+      .map((x) => `<option value="${esc(x)}">${esc(x)}</option>`)
+      .join(
+        "",
+      )}</select><i class="ri-arrow-down-s-line" aria-hidden="true"></i></span>`;
+
   const OUTCOMES = {
     saved: {
       status: "resolved",
@@ -147,6 +164,7 @@
     calls: "#v-calls",
     followups: "#v-followups",
     accounts: "#v-accounts",
+    feedback: "#v-feedback",
     numbers: "#v-numbers",
   };
 
@@ -159,6 +177,7 @@
     });
     if (name === "followups") loadFollowups();
     if (name === "accounts") renderAccounts();
+    if (name === "feedback") loadFeedback().catch((e) => toast(e.message));
     if (name === "numbers") loadNumbers();
   }
 
@@ -613,6 +632,7 @@
         <option value="">Why are they leaving?</option>
         ${LOST_WHY.map((w) => `<option value="${esc(w)}">${esc(w)}</option>`).join("")}
       </select><i class="ri-arrow-down-s-line" aria-hidden="true"></i></span>
+      <button class="btn btn-ghost" id="fbOpen" type="button"><i class="ri-chat-quote-line"></i>Log what they said</button>
       <textarea class="field" id="fnote" rows="1" maxlength="200" placeholder="A short note (optional)"></textarea>
       <button class="btn go" id="saveBtn" type="button"><i class="ri-check-line"></i>Save</button>`;
   }
@@ -637,6 +657,132 @@
           .join("")
       : `<p class="empty" style="padding:30px 0">No follow-ups booked for your branch.</p>`;
   }
+
+  // ========== 5.3 Feedback: what customers told the RMs ==========
+  let fbRows = [],
+    fbF = "all";
+  const fbWhen = (s) => String(s || "").slice(0, 10);
+  const fbMeta = (r) =>
+    [
+      r.competitor && `<span class="fbchip comp">${esc(r.competitor)}</span>`,
+      r.influencer &&
+        `<span class="fbchip inf"><i class="ri-team-line"></i>${esc(r.influencer)}</span>`,
+      ...r.tags.map((t) => `<span class="fbchip">${esc(t)}</span>`),
+    ]
+      .filter(Boolean)
+      .join("");
+
+  function renderFeedback() {
+    const key = (r) => r.competitor || "";
+    const comps = [...new Set(fbRows.map(key).filter(Boolean))];
+    const filters = [["all", "All"], ...comps.map((c) => [c, c])];
+    $("#fbFilters").innerHTML = filters
+      .map(
+        ([k, label]) =>
+          `<button type="button" class="af ${fbF === k ? "on" : ""}" data-fbf="${esc(k)}">${esc(label)} (${k === "all" ? fbRows.length : fbRows.filter((r) => key(r) === k).length})</button>`,
+      )
+      .join("");
+    const list = fbRows.filter((r) => fbF === "all" || key(r) === fbF);
+    $("#fbShown").textContent = `${list.length} logged`;
+    $("#fbRows").innerHTML = list.length
+      ? list
+          .map(
+            (r) => `<button class="row fbrow" data-id="${esc(r.masked_id)}">
+            <div class="who"><b>${esc(r.masked_id)}</b><span>${esc(r.segment)} · ${esc(fbWhen(r.created_at))} · ${esc(r.staff)}</span>
+              <div class="fbchips">${fbMeta(r)}</div>
+              ${r.note ? `<p class="fbnote">${esc(r.note)}</p>` : ""}
+            </div>
+          </button>`,
+          )
+          .join("")
+      : `<p class="empty" style="padding:30px 0">Nothing logged yet. Open a customer from Calls and tap "Log what they said".</p>`;
+  }
+
+  async function loadFeedback() {
+    const d = await api("/api/rm/feedback");
+    fbRows = d.rows;
+    renderFeedback();
+  }
+
+  // A small card over the page: tap chips, add a line, save. Competitor and influencer pick one, topics pick several
+  const fbChips = (group, list, multi) =>
+    list
+      .map(
+        (v) =>
+          `<button type="button" class="af" data-fbg="${group}" data-multi="${multi ? 1 : 0}" data-v="${esc(v)}">${esc(v)}</button>`,
+      )
+      .join("");
+
+  function openFeedback() {
+    if (!current) return;
+    closeFeedback();
+    const box = document.createElement("div");
+    box.className = "fbm";
+    box.id = "fbm";
+    box.innerHTML = `<div class="fbm-card" role="dialog" aria-label="Log what the customer said">
+      <div class="fbm-h"><b>What did ${esc(current.masked_id)} say?</b>
+        <button type="button" id="fbClose" aria-label="Close"><i class="ri-close-line"></i></button></div>
+      <p class="fbm-l">Bank they mention</p><div class="alerts" id="fbComp">${fbChips("comp", FB_COMP, false)}</div>
+      <p class="fbm-l">Who influenced them</p><div class="alerts" id="fbInf">${fbChips("inf", FB_INF, false)}</div>
+      <p class="fbm-l">Topics</p><div class="alerts" id="fbTag">${fbChips("tag", FB_TAG, true)}</div>
+      <textarea class="field" id="fbText" rows="2" maxlength="300" placeholder="In their words (optional)"></textarea>
+      <button class="btn go" id="fbSave" type="button"><i class="ri-check-line"></i>Save feedback</button>
+    </div>`;
+    document.body.appendChild(box);
+  }
+  const closeFeedback = () => {
+    const b = $("#fbm");
+    if (b) b.remove();
+  };
+  const fbPicked = (group) =>
+    [...document.querySelectorAll(`#fbm [data-fbg="${group}"].on`)].map(
+      (b) => b.dataset.v,
+    );
+
+  document.addEventListener("click", async (e) => {
+    if (e.target.closest("#fbOpen")) return openFeedback();
+    if (e.target.closest("#fbClose") || e.target.id === "fbm")
+      return closeFeedback();
+    const fbf = e.target.closest("[data-fbf]");
+    if (fbf) {
+      fbF = fbf.dataset.fbf;
+      return renderFeedback();
+    }
+    const chip = e.target.closest("#fbm [data-fbg]");
+    if (chip) {
+      const on = !chip.classList.contains("on");
+      if (chip.dataset.multi !== "1")
+        document
+          .querySelectorAll(`#fbm [data-fbg="${chip.dataset.fbg}"]`)
+          .forEach((b) => b.classList.remove("on"));
+      return chip.classList.toggle("on", on);
+    }
+    if (e.target.closest("#fbSave") && current) {
+      const comp = fbPicked("comp")[0] || "",
+        inf = fbPicked("inf")[0] || "",
+        tags = fbPicked("tag"),
+        note = $("#fbText").value.trim();
+      if (!comp && !inf && !tags.length && !note)
+        return toast("Pick something, or type a line");
+      try {
+        await api("/api/rm/feedback", {
+          masked_id: current.masked_id,
+          competitor: comp,
+          influencer: inf,
+          tags,
+          note,
+        });
+        closeFeedback();
+        toast("Feedback saved");
+        if (!$("#v-feedback").hidden) loadFeedback().catch(() => {});
+      } catch (err) {
+        toast(err.message);
+      }
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeFeedback();
+  });
 
   // ========== 5.5 Accounts: ID checks and account problems ==========
   function renderAccounts() {

@@ -23,9 +23,12 @@ COLS = ["Date", "Customer ID", "Transaction ID", "Type", "Amount (USD)", "custom
 BASE = ["recency", "n30", "n60", "n90", "usd90", "trend", "mean_gap", "rhythm_ratio"]
 TYPE_ORDER = {"save": 0, "warm": 1, "grow": 2, "leave": 3}
 # Product names as BancABC uses them (bancabc.co.zw). Anything not listed keeps the name in the file.
-BANC = {"Credit Card": "Visa Credit Card", "Debit Card": "Visa Debit Card", "Fixed Deposit": "Fixed Deposit Account",
-        "Savings Account": "Personal Savings Account", "Current Account": "Personal Current Account",
-        "Personal Loan": "Personal Loan", "Mobile Banking": "A360 mobile app", "Internet Banking": "Internet Banking"}
+# BancABC's own product names, only for products confirmed on BancABC's published information
+# (Fixit Account, FlexiSave, Flexi-Current, Personal Loan, Visa cards, A360 app). Anything else is shown as its
+# internal name and should be checked before the demo.
+BANC = {"Credit Card": "Visa card", "Debit Card": "Visa card", "Fixed Deposit": "Fixit Account",
+        "Savings Account": "FlexiSave Savings Account", "Current Account": "Flexi-Current Account",
+        "Personal Loan": "Personal Loan", "Mobile Banking": "A360 app"}
 DAY = pd.Timedelta(days=1)
 
 
@@ -87,8 +90,7 @@ def snapshot(act, T, end, cfg, active_days=90):
 
 def product_candidate(r, m):
     h = r["held"]
-    if r["ev_forex"] >= m and "Foreign Currency Account" not in h:
-        return "Foreign Currency Account", "buy foreign currency often"
+    # Foreign Currency Account is not confirmed on BancABC's product list, so it is not suggested for now
     if r["ev_cash"] >= m and not ({"Fixed Deposit", "Savings Account"} & h):
         return "Fixed Deposit", "deposit cash regularly"
     if r["ev_pos"] >= m and "Credit Card" not in h:
