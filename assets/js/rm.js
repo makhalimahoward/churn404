@@ -299,6 +299,169 @@
       <p class="why">${plural(Number(r.txns_30d) || 0, "transaction")} in the last 30 days, ${Number(r.txns_90d) || 0} in the last 90. Last on ${esc(r.last_txn_date || "n/a")}.</p>`;
   }
 
+  // ========== 4.1 How we got here: the full working, loaded only when the RM asks ==========
+  const fx = (x, d = 2) => (x == null || isNaN(x) ? "–" : Number(x).toFixed(d));
+  const sum = (a) => a.reduce((s, x) => s + x, 0);
+  const FEAT = {
+    recency: "Days since last transaction",
+    n30: "Transactions, last 30 days",
+    n60: "Transactions, last 60 days",
+    n90: "Transactions, last 90 days",
+    usd90: "USD moved, last 90 days",
+    trend: "Activity trend",
+    mean_gap: "Usual gap (days)",
+    rhythm_ratio: "Silence ÷ usual gap",
+  };
+  let revCfg = null; // margin and monthly fee, read once from /api/settings
+  const traceCache = {};
+
+  function wk(title, lead, body) {
+    return `<section class="wk"><h4>${title}</h4>${lead ? `<p class="wk-lead">${lead}</p>` : ""}${body}</section>`;
+  }
+
+  function workingHTML(r, t) {
+    const w = t.working,
+      m = t.measures;
+    const feats = Object.keys(w.model);
+    const sumC = sum(feats.map((k) => w.model[k].contrib));
+    const p = w.sigmoid;
+    const bandCut = w.band;
+    const rows = feats
+      .map((k) => {
+        const f = w.model[k];
+        const up = f.contrib >= 0;
+        return `<tr><td>${esc(FEAT[k] || k)}</td><td>${fx(f.value, 2)}</td><td>${f.z >= 0 ? "+" : "−"}${fx(Math.abs(f.z), 2)}</td>
+          <td class="${up ? "up" : "down"}">${up ? "+" : "−"}${fx(Math.abs(f.contrib), 2)}</td></tr>`;
+      })
+      .join("");
+
+    const risk = wk(
+      "1. Churn risk",
+      `Silent ${plural(w.days_since_last, "day")} against a usual gap of ${fx(w.gap_used, 1)} days, so the silence is ${fx(w.ratio, 2)} times their rhythm.`,
+      `<div class="wk-scroll"><table class="wk-t"><thead><tr><th>Measure</th><th>This customer</th><th>Against typical (+ above, − below)</th><th>Effect on risk</th></tr></thead><tbody>${rows}</tbody></table></div>
+       <p class="wk-sum">Effects add up to ${fx(sumC, 2)}. With the model's base value ${fx(w.intercept, 2)}, that gives ${fx(w.logit, 2)}, which converts to a model score of <b>${fx(p, 3)}</b> (0 to 1). It is used to rank customers, so read it as a ranking more than a promise.</p>
+       <p class="wk-sum">Customers are ranked by that chance. This one sits ${fx(bandCut.position * 100, 0)}% of the way down the list, and the first ${fx(bandCut.high_below * 100, 0)}% are High, the next ${fx((bandCut.medium_below - bandCut.high_below) * 100, 0)}% Medium. So the band is <b>${esc(m.risk_band)}</b> (${esc(m.signal)} signal).</p>`,
+    );
+
+    const vp = w.value_parts;
+    const part = (name, o) =>
+      `<tr><td>${name}</td><td>${fx(o.pct, 0)}</td><td>× ${o.weight}</td><td>${fx(o.pct * o.weight, 1)}</td></tr>`;
+    const value = wk(
+      "2. Value score",
+      `Each input is turned into a percentile (how this customer ranks against everyone), then weighted.`,
+      `<div class="wk-scroll"><table class="wk-t"><thead><tr><th>Input</th><th>Percentile</th><th>Weight</th><th>Points</th></tr></thead><tbody>
+        ${part(`Income (USD ${Math.round(t.value.income_usd_pm).toLocaleString("en-GB")} a month)`, vp.income)}
+        ${part(`USD moved, last 90 days (${usd(t.value.usd_90d)})`, vp.usd)}
+        ${part(`Products held (${t.value.products.length})`, vp.products)}
+      </tbody></table></div>
+      <p class="wk-sum">Total <b>${w.value_score}</b> out of 100. The high-value line is ${w.value_threshold}, so this customer is <b>${w.value_score >= w.value_threshold ? "high value" : "lower value"}</b>.</p>`,
+    );
+
+    const bal = Number(r.balance_usd_est) || 0;
+    const nProd = t.value.products.length;
+    const annual = Number(r.est_annual_revenue_usd) || 0;
+    const margin =
+      revCfg && revCfg.margin_pct != null ? Number(revCfg.margin_pct) : null;
+    const fee =
+      revCfg && revCfg.monthly_fee_usd != null
+        ? Number(revCfg.monthly_fee_usd)
+        : null;
+    const profit = wk(
+      "3. Revenue and profit (estimates)",
+      `Bank figures are not used here. This is an estimate from the balance and the products held.`,
+      margin != null && fee != null
+        ? `<table class="wk-t"><tbody>
+            <tr><td>Balance, converted to USD</td><td>${usd(bal)}</td></tr>
+            <tr><td>Earned on the balance (${fx(margin, 1)}% margin)</td><td>${usd((bal * margin) / 100)}</td></tr>
+            <tr><td>Product fees (${nProd} × USD ${fx(fee, 2)} × 12 months)</td><td>${usd(nProd * fee * 12)}</td></tr>
+            <tr class="tot"><td>Estimated revenue in a year</td><td>${usd(annual)}</td></tr>
+            <tr class="tot"><td>Divided by 12: revenue a month</td><td>${usd(annual / 12)}</td></tr>
+          </tbody></table>
+          <p class="wk-sum">If they leave, this is the revenue the branch loses in a year. The branch average is ${usd(arpu)} a month.</p>`
+        : `<table class="wk-t"><tbody>
+            <tr><td>Balance, converted to USD</td><td>${usd(bal)}</td></tr>
+            <tr><td>Products held</td><td>${nProd}</td></tr>
+            <tr class="tot"><td>Estimated revenue in a year</td><td>${usd(annual)}</td></tr>
+            <tr class="tot"><td>Revenue a month</td><td>${usd(annual / 12)}</td></tr>
+          </tbody></table>`,
+    );
+
+    const atRisk = r.type === "save" || r.type === "warm";
+    const when = wk(
+      "4. How soon they may leave",
+      atRisk
+        ? `The model score of ${fx(p, 3)} is turned into a time, assuming they keep drifting at the same rate.`
+        : `Not at risk now, so no leaving date is worked out.`,
+      atRisk
+        ? `<p class="wk-sum">Estimate: about <b>${plural(Number(r.churn_days) || 0, "day")}</b>, which is shown to the RM as <b>${esc(r.churn_window || "")}</b>.</p>`
+        : "",
+    );
+
+    const gates = t.gates
+      .map(
+        (g) =>
+          `<li><b class="${g.pass ? "ok" : "no"}">${g.pass ? "Pass" : "Fail"}</b> ${esc(g.check)}</li>`,
+      )
+      .join("");
+    const res = t.result;
+    const rules = wk(
+      "5. Rules and result",
+      esc(w.branch),
+      `<ul class="wk-gates">${gates}</ul>
+       <p class="wk-sum">Result: <b>${esc((T[res.type] || T.leave).label)}</b>, ${esc(res.action)}.${res.blocked_reason ? ` Offer held back: ${esc(res.blocked_reason)}.` : ""}</p>`,
+    );
+
+    const tx = t.transactions_90d || [];
+    const txBody = tx.length
+      ? `<div class="wk-scroll wk-tall"><table class="wk-t"><thead><tr><th>Date</th><th>Type</th><th>USD</th></tr></thead><tbody>${tx
+          .map(
+            (x) =>
+              `<tr><td>${esc(x.date)}</td><td>${esc(x.type)}</td><td>${fx(x.usd, 2)}</td></tr>`,
+          )
+          .join("")}</tbody></table></div>`
+      : `<p class="wk-sum">No transactions in the 90 days before ${esc(t.asof)}.</p>`;
+    const raw = `<details class="wk-raw"><summary>Raw transactions, last 90 days (${tx.length})</summary>${txBody}</details>`;
+
+    return `<p class="wk-top">Replay as of ${esc(t.asof)}. Names are never shown here.</p>${risk}${value}${profit}${when}${rules}${raw}`;
+  }
+
+  async function loadWorking(r) {
+    const box = $("#mWork");
+    if (!box) return;
+    box.innerHTML = `<p class="wk-lead">Loading the working…</p>`;
+    try {
+      if (!revCfg) {
+        const s = await api("/api/settings").catch(() => ({}));
+        revCfg = s.revenue || {};
+      }
+      if (!(r.masked_id in traceCache)) {
+        const d = await api("/api/trace/" + encodeURIComponent(r.masked_id));
+        traceCache[r.masked_id] = d.trace || null;
+      }
+      if (!current || current.masked_id !== r.masked_id) return;
+      const t = traceCache[r.masked_id];
+      box.innerHTML =
+        t && t.working
+          ? workingHTML(r, t)
+          : `<p class="wk-lead">No working was saved for this customer. Ask the IT Administrator to raise trace_limit in settings.json and re-run pipeline.py.</p>`;
+    } catch (e) {
+      box.innerHTML = `<p class="wk-lead">Could not load the working. ${esc(e.message)}</p>`;
+    }
+  }
+
+  function setTab(name) {
+    modalEl.querySelectorAll("[data-tab]").forEach((b) => {
+      const on = b.dataset.tab === name;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    modalEl.querySelector(".modal").classList.toggle("wide", name === "work");
+    $("#mSum").hidden = name !== "sum";
+    $("#mWork").hidden = name !== "work";
+    $("#mBody").scrollTop = 0;
+    if (name === "work" && current) loadWorking(current);
+  }
+
   let modalEl = null;
   function closeModal() {
     if (!modalEl || modalEl.hidden) return;
@@ -316,17 +479,26 @@
       modalEl.innerHTML = `<section class="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle">
         <header class="modal-h"><h2 id="mTitle"></h2><span id="mChip"></span>
           <button class="modal-x" id="mClose" type="button" aria-label="Close"><i class="ri-close-line"></i></button></header>
-        <div class="modal-b" id="mBody"></div></section>`;
+        <nav class="modal-tabs" role="tablist">
+          <button type="button" class="on" role="tab" aria-selected="true" data-tab="sum">Summary</button>
+          <button type="button" role="tab" aria-selected="false" data-tab="work"><i class="ri-calculator-line"></i>How we got here</button>
+        </nav>
+        <div class="modal-b" id="mBody"><div id="mSum"></div><div id="mWork" hidden></div></div></section>`;
       document.body.appendChild(modalEl);
       modalEl.addEventListener("click", (e) => {
-        if (e.target === modalEl || e.target.closest("#mClose")) closeModal();
+        if (e.target === modalEl || e.target.closest("#mClose"))
+          return closeModal();
+        const tab = e.target.closest("[data-tab]");
+        if (tab) setTab(tab.dataset.tab);
       });
     }
     const t = T[current.type] || T.leave;
     $("#mTitle").textContent = current.masked_id;
     $("#mChip").innerHTML =
       `<span class="chip ${esc(current.type)}"><i class="${t.icon}"></i>${t.label}</span>`;
-    $("#mBody").innerHTML = detailsHTML(current);
+    $("#mSum").innerHTML = detailsHTML(current);
+    $("#mWork").innerHTML = "";
+    setTab("sum");
     modalEl.hidden = false;
     document.body.classList.add("modal-open");
     $("#mClose").focus();

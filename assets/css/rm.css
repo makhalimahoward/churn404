@@ -733,3 +733,140 @@ body.modal-open {
     margin-top: 0;
     padding-right: calc(var(--arrow-right) + var(--arrow-size) + 8px);
 }
+
+/* ----- modal tabs and the "How we got here" working ----- */
+.modal {
+    transition: width .18s ease;
+}
+
+.modal.wide {
+    width: min(640px, 100%);
+}
+
+.modal-tabs {
+    display: flex;
+    gap: 6px;
+    padding: 0 20px 12px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 14px;
+}
+
+.modal-tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.modal-tabs button.on {
+    background: var(--navy-tint);
+    color: var(--navy);
+    border-color: transparent;
+}
+
+html[data-theme="dark"] .modal-tabs button.on {
+    color: #fff;
+}
+
+.wk {
+    margin: 0 0 18px;
+}
+
+.wk h4 {
+    margin: 0 0 4px;
+    font-family: Manrope, sans-serif;
+    font-size: 15px;
+}
+
+.wk-top,
+.wk-lead,
+.wk-sum {
+    margin: 0 0 8px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--muted);
+}
+
+.wk-sum b {
+    color: var(--ink);
+}
+
+.wk-scroll {
+    overflow-x: auto;
+    margin-bottom: 8px;
+}
+
+.wk-tall {
+    max-height: 220px;
+    overflow-y: auto;
+}
+
+.wk-t {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.wk-t th,
+.wk-t td {
+    padding: 6px 8px;
+    text-align: left;
+    border-bottom: 1px solid var(--line);
+}
+
+.wk-t th {
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 12px;
+}
+
+.wk-t td:not(:first-child),
+.wk-t th:not(:first-child) {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.wk-t tr.tot td {
+    font-weight: 700;
+}
+
+.wk-t td.up {
+    color: #b4480c;
+    font-weight: 600;
+}
+
+.wk-t td.down {
+    color: #1f7a4d;
+    font-weight: 600;
+}
+
+.wk-gates {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 8px;
+    font-size: 13.5px;
+    line-height: 1.7;
+}
+
+.wk-gates .ok {
+    color: #1f7a4d;
+}
+
+.wk-gates .no {
+    color: #b4480c;
+}
+
+.wk-raw summary {
+    cursor: pointer;
+    font-size: 13.5px;
+    font-weight: 600;
+    margin-bottom: 8px;
+}

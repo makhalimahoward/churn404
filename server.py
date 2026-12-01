@@ -666,7 +666,7 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/results": return self.send(200, api_results())
             if p == "/api/actions": return self.send(200, api_actions())
             if p == "/api/health": return self.send(200, {**HEALTH, "meta": meta()})
-            if p == "/api/settings": return self.send(200, {"daily_limit": LIMIT})
+            if p == "/api/settings": return self.send(200, {"daily_limit": LIMIT, "revenue": {k: CFG.get("revenue", {}).get(k) for k in ("margin_pct", "monthly_fee_usd")}})
             if p == "/api/agent/status":
                 return self.send(200, {"ready": True, "model": LOCAL_MODEL})
         except Exception as e:

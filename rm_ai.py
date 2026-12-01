@@ -32,6 +32,7 @@ CHIPS = [
 CUSTOMER_CHIPS = [
     {"label": "Value score", "text": "how is the value score worked out?"},
     {"label": "Why on the list?", "text": "why is this customer on the list?"},
+    {"label": "Risk working", "text": "show me how the risk score was worked out"},
     {"label": "Revenue", "text": "what is their revenue and what would we lose?"},
     {"label": "Offers", "text": "can we offer them a product?"},
     {"label": "Model", "text": "when was the model trained and tested?"},
@@ -339,11 +340,86 @@ def _value_answer(c):
     return head + "\nHere is how it is built:\n" + "\n".join(lines)
 
 
+FEATURE_WORDS = [   # checked in this order, so "USD in 90 days" is not mistaken for "transactions in 90 days"
+    ("usd90", [r"\busd\b", r"money", r"amount", r"moved"]),
+    ("trend", [r"trend"]),
+    ("mean_gap", [r"usual gap", r"mean gap", r"average gap"]),
+    ("rhythm_ratio", [r"rhythm", r"ratio", r"silence (÷|/|divided)"]),
+    ("recency", [r"days since", r"since (their |the )?last", r"recency", r"days silent"]),
+    ("n30", [r"\b30\b"]),
+    ("n60", [r"\b60\b"]),
+    ("n90", [r"\b90\b"]),
+]
+FEATURE_ASK = re.compile(r"contribut|effect|push|z.?score|standard|calculat|worked out|work out|how did you get|"
+                         r"how do you get|working|show me the (math|maths|sum)|step")
+
+
+def _feature_in(t):
+    for key, pats in FEATURE_WORDS:
+        if any(re.search(p, t) for p in pats):
+            return key
+    return None
+
+
+def _feature_line(k, f):
+    up = f["contrib"] >= 0
+    nm = MODEL_NAMES.get(k, k)
+    nm = nm[0].upper() + nm[1:]
+    return (f"- {nm}: this customer {_f(f['value'], 2)}. "
+            f"A typical customer is {_f(f['mean'], 2)} (spread {_f(f['scale'], 2)}), so they are "
+            f"({_f(f['value'], 2)} − {_f(f['mean'], 2)}) ÷ {_f(f['scale'], 2)} = {f['z']:+.2f}. "
+            f"The model weight is {f['coef']:+.2f}, so {f['z']:+.2f} × {f['coef']:+.2f} = **{f['contrib']:+.2f}** "
+            f"({'raises' if up else 'lowers'} risk)")
+
+
+def _feature_answer(c, k):
+    r = c["record"]
+    w = r.get("working") or {}
+    f = (w.get("model") or {}).get(k)
+    if not f:
+        return _score_answer(c)
+    return (f"Here is the working for **{MODEL_NAMES.get(k, k)}** on **{r['masked_id']}**:\n" + _feature_line(k, f) +
+            "\nIn plain words: we compare the customer with a typical one, multiply by how much the model "
+            "cares about that measure, and the result is how far it pushes the risk up or down. "
+            "Ask for the full risk working to see all eight measures added together.")
+
+
 def _score_answer(c):
     r = c["record"]
-    return (f"The model score for **{r['masked_id']}** is {r.get('score')}. It ranks how likely this customer is "
-            "to go quiet in the next 90 days, compared with other customers. It is a ranking, not a percentage. "
-            f"Their risk band is {r.get('risk_band')}.")
+    w = r.get("working") or {}
+    model = w.get("model") or {}
+    if not model:
+        return (f"The model score for **{r['masked_id']}** is {r.get('score')}. It is used to rank customers by how "
+                "likely they are to go quiet in the next 90 days, so read it as a ranking more than a promise. "
+                f"Their risk band is {r.get('risk_band')}. The step-by-step working is not stored for this customer.")
+    lines = [f"Here is how the risk score for **{r['masked_id']}** is worked out, step by step.",
+             "For each of 8 measures: compare the customer with a typical one, then multiply by the model's weight.",
+             ]
+    for k, f in model.items():
+        lines.append(_feature_line(k, f))
+    total = sum(f["contrib"] for f in model.values())
+    lines.append(f"Add the eight effects: **{total:+.2f}**. Add the model's starting value {_f(w.get('intercept'), 2)}: "
+                 f"**{_f(w.get('logit'), 2)}**.")
+    lines.append(f"The model turns that into a score between 0 and 1 using 1 ÷ (1 + e^−{_f(w.get('logit'), 2)}) = "
+                 f"**{_f(w.get('sigmoid'), 3)}**. The pipeline stores {r.get('score')}.")
+    lines.append("Customers are ranked by this score, so treat it as a ranking more than a promise. "
+                 "Ask about the risk band to see how the ranking becomes High, Medium or Low.")
+    return "\n".join(lines)
+
+
+def _band_answer(c):
+    r = c["record"]
+    b = (r.get("working") or {}).get("band")
+    if not b:
+        return _type_answer(c)
+    hi, md = b["high_below"], b["medium_below"]
+    return (f"**{r['masked_id']}** is in the **{r.get('risk_band')}** band.\n"
+            f"All scored customers are ranked from highest score to lowest. This customer sits "
+            f"{b['position'] * 100:.0f}% of the way down that list.\n"
+            f"The first {hi * 100:.0f}% are High, the next {(md - hi) * 100:.0f}% are Medium, and the rest are Low. "
+            f"{b['position'] * 100:.0f}% falls in "
+            f"{'the High group' if b['position'] < hi else 'the Medium group' if b['position'] < md else 'the Low group'}, "
+            "so that is the band.")
 
 
 def _churn_answer(c):
@@ -534,7 +610,7 @@ ANSWERS = {
     "value": _value_answer, "score": _score_answer, "churn": _churn_answer, "why": _why_answer,
     "silence": _silence_answer, "transactions": _transactions_answer, "revenue": _revenue_answer,
     "offer": _offer_answer, "model": _model_answer, "case": _case_answer, "replay": _replay_answer,
-    "type": _type_answer, "products": _products_answer, "band": _type_answer,
+    "type": _type_answer, "products": _products_answer, "band": _band_answer,
     "segment": _segment_answer, "currency": _segment_answer,
 }
 
@@ -549,6 +625,11 @@ def _customer_reply(customer, text, name, ask):
         return _reply(f"Hi. What would you like to know about **{rec['masked_id']}**? You can ask about the "
                       "value score, why they are on the list, their revenue, whether we can offer them anything, "
                       "or how the model worked them out.", chips=CUSTOMER_CHIPS, intent="customer")
+
+    feat = _feature_in(t)
+    if feat and FEATURE_ASK.search(t) and (rec.get("working") or {}).get("model"):
+        LAST[key] = "score"
+        return _reply(_feature_answer(customer, feat), chips=CUSTOMER_CHIPS, intent="customer")
 
     topic = _topic(t, LAST.get(key))
     if topic == "about":
