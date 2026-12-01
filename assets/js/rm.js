@@ -275,6 +275,7 @@
     if (!current) return toast("That customer is not in your branch");
     show("calls");
     renderList();
+    abAbout();
     const r = current;
     const t = T[r.type] || T.leave;
     const offer =
@@ -439,6 +440,7 @@
         logged += 1;
         toast(`Saved: ${o.label}`);
         current = null;
+        abAbout();
         $("#detail").innerHTML =
           `<p class="empty">Choose a customer to see the call.</p>`;
         await loadQueue();
@@ -473,6 +475,298 @@
     } catch {}
   });
 
+  // ========== 10.0 Abby: read-only help, and speech bubbles built from this RM's own numbers ==========
+  const ab = {
+    box: $("#aiMsgs"),
+    chips: $("#aiChips"),
+    input: $("#aiIn"),
+    send: $("#aiSend"),
+    busy: false,
+    started: false,
+  };
+  const AB_START = [
+    { label: "Who to call first?", text: "who should i call first?" },
+    { label: "Quiet 90+ days", text: "how many are quiet 90 days or more?" },
+    { label: "Follow-ups due", text: "follow-ups due" },
+    { label: "Summary", text: "give me a summary" },
+  ];
+
+  const AB_CUST = [
+    { label: "Why on the list?", text: "why is this customer on the list?" },
+    {
+      label: "How was the score worked out?",
+      text: "show me how the score was calculated",
+    },
+    {
+      label: "When was the model trained?",
+      text: "when was the model trained and tested?",
+    },
+    { label: "Revenue", text: "what is their revenue and what would we lose?" },
+  ];
+
+  // Text from the server: escape first, then turn **bold** and "- " lines into markup
+  const fmt = (text) => {
+    const bold = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+    let out = "",
+      list = [];
+    const flush = () => {
+      if (list.length)
+        out +=
+          "<ul>" + list.map((l) => `<li>${bold(l)}</li>`).join("") + "</ul>";
+      list = [];
+    };
+    String(text)
+      .split("\n")
+      .forEach((line) => {
+        if (line.startsWith("- ")) list.push(line.slice(2));
+        else {
+          flush();
+          if (line.trim()) out += `<p>${bold(line)}</p>`;
+        }
+      });
+    flush();
+    return out;
+  };
+
+  const abAdd = (cls, html) => {
+    const d = document.createElement("div");
+    d.className = cls;
+    d.innerHTML = html;
+    ab.box.appendChild(d);
+    ab.box.scrollTop = ab.box.scrollHeight;
+    return d;
+  };
+  const abChips = (items = []) => {
+    ab.chips.innerHTML = items
+      .map(
+        (c) =>
+          `<button class="ai-chip" type="button" data-say="${esc(c.text)}">${esc(c.label)}</button>`,
+      )
+      .join("");
+  };
+  function abReset() {
+    ab.box.innerHTML = "";
+    abAdd(
+      "ai-m a",
+      fmt(
+        "Hi, I'm **Abby**. I can tell you who to call first, how many customers are quiet, and what is due. I only read your own share of the branch, and I change nothing.",
+      ),
+    );
+    abChips(current ? AB_CUST : AB_START);
+  }
+  // Tells Abby which customer is open on the page, so questions go to that customer
+  function abAbout() {
+    const el = $("#aiAbout");
+    el.hidden = !current;
+    el.innerHTML = current ? `Looking at <b>${esc(current.masked_id)}</b>` : "";
+    if (ab.started && !ab.busy) abChips(current ? AB_CUST : AB_START);
+  }
+  async function abAsk(text) {
+    text = String(text || "").trim();
+    if (!text || ab.busy) return;
+    ab.busy = true;
+    ab.send.disabled = true;
+    ab.input.value = "";
+    abAdd("ai-m u", `<p>${esc(text)}</p>`);
+    abChips();
+    const wait = abAdd(
+      "ai-m a ai-typing",
+      "<span></span><span></span><span></span>",
+    );
+    // A short pause so the answer does not look like a glitch. Kept brief: the RM is on a call
+    const started = Date.now();
+    let r = null;
+    let failure = null;
+    try {
+      r = await api("/api/rm/assistant", {
+        text,
+        customer: current ? current.masked_id : "",
+      });
+    } catch (err) {
+      failure = err;
+    }
+    const left = 800 - (Date.now() - started);
+    if (left > 0) await new Promise((res) => setTimeout(res, left));
+    wait.remove();
+    if (failure) {
+      abAdd("ai-m a err", `<p>${esc(failure.message)}</p>`);
+    } else {
+      abAdd("ai-m a", fmt(r.reply));
+      abChips(r.chips);
+    }
+    ab.busy = false;
+    ab.send.disabled = false;
+    ab.input.focus();
+  }
+  function abOpen(on) {
+    abAbout();
+    const fab = $("#aiFab");
+    $("#aiPanel").hidden = !on;
+    if (on) {
+      bubbleOff();
+    }
+    fab.classList.toggle("open", on);
+    fab.setAttribute("aria-expanded", String(on));
+    fab.setAttribute("aria-label", on ? "Close Abby" : "Open Abby");
+    fab.querySelector("i").className = on
+      ? "ri-close-line"
+      : "ri-sparkling-2-fill";
+    if (on) {
+      if (!ab.started) {
+        abReset();
+        ab.started = true;
+      }
+      ab.input.focus();
+    }
+  }
+
+  $("#aiFab").addEventListener("click", () => abOpen($("#aiPanel").hidden));
+  $("#aiClose").addEventListener("click", () => abOpen(false));
+  $("#aiClear").addEventListener("click", abReset);
+  $("#aiSend").addEventListener("click", () => abAsk(ab.input.value));
+  ab.input.addEventListener("input", () => {
+    ab.input.style.height = "auto";
+    ab.input.style.height = Math.min(ab.input.scrollHeight, 90) + "px";
+  });
+  ab.input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      abAsk(ab.input.value);
+    }
+  });
+  ab.chips.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-say]");
+    if (b) abAsk(b.dataset.say);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("#aiPanel").hidden) abOpen(false);
+  });
+
+  // ---- speech bubbles: one tip at a time. 6 seconds on, 6 seconds off, then the next tip ----
+  const TIP_MS = 6000;
+  const dock = document.querySelector(".ai-dock");
+  const bub = {
+    box: $("#aiBubble"),
+    dots: $("#aiDots"),
+    text: $("#aiBubbleT span"),
+    key: "",
+    act: null,
+    timer: null,
+    offT: null,
+    tips: [],
+    i: 0,
+  };
+  // Same pop in and pop out as the admin page, so the bubble and its trail animate the same way
+  function bubbleOn() {
+    clearTimeout(bub.offT);
+    [bub.box, bub.dots].forEach((p) => {
+      p.classList.remove("out", "pop");
+      p.hidden = false;
+    });
+    void bub.box.offsetWidth; // restart the animations
+    [bub.box, bub.dots].forEach((p) => p.classList.add("pop"));
+    dock.classList.add("talk");
+    setTimeout(() => dock.classList.remove("talk"), 600);
+  }
+  function bubbleOff() {
+    if (bub.box.hidden) return;
+    [bub.box, bub.dots].forEach((p) => {
+      p.classList.remove("pop");
+      p.classList.add("out");
+    });
+    clearTimeout(bub.offT);
+    bub.offT = setTimeout(
+      () => [bub.box, bub.dots].forEach((p) => (p.hidden = true)),
+      230,
+    );
+  }
+  // Tips for this RM, in order. The numbers are the same ones the list shows
+  function tipsFor(due, quiet90, greeted) {
+    const first = (me.name || "").split(" ")[0];
+    const t = [];
+    if (due > 0)
+      t.push({
+        key: "due",
+        text: `You have ${plural(due, "follow-up")} due today.`,
+        act: () => show("followups"),
+      });
+    if (quiet90 > 0)
+      t.push({
+        key: "q90",
+        text: `${plural(quiet90, "customer")} ${quiet90 === 1 ? "has" : "have"} been silent 90 days or more.`,
+        act: () => {
+          alertF = "90";
+          renderAlerts();
+          show("calls");
+          renderList();
+        },
+      });
+    if (!greeted)
+      t.push({
+        key: "hi",
+        text: `Hi ${first}, I'm Abby. Ask me who to call first.`,
+        act: () => abOpen(true),
+      });
+    return t;
+  }
+  // Show the next tip for 6 seconds, hide it for 6 seconds, then the one after.
+  // While the chat is open no tip shows, but the rotation keeps going
+  function runTips() {
+    clearTimeout(bub.timer);
+    if (!bub.tips.length) return bubbleOff();
+    const tip = bub.tips[bub.i % bub.tips.length];
+    bub.i++;
+    if (!$("#aiPanel").hidden) {
+      bubbleOff();
+      bub.timer = setTimeout(runTips, TIP_MS);
+      return;
+    }
+    bub.key = tip.key;
+    bub.act = tip.act;
+    bub.text.textContent = tip.text;
+    bubbleOn();
+    if (tip.key === "hi") {
+      try {
+        sessionStorage.setItem("c404-rm-greeted", "1");
+      } catch {}
+      bub.tips = bub.tips.filter((x) => x.key !== "hi"); // the greeting is once per session
+    }
+    bub.timer = setTimeout(() => {
+      bubbleOff();
+      bub.timer = setTimeout(runTips, TIP_MS);
+    }, TIP_MS);
+  }
+  // Clicking the text opens the view the tip is about. The rotation then waits, as after any tip
+  $("#aiBubbleT").addEventListener("click", () => {
+    const act = bub.act;
+    clearTimeout(bub.timer);
+    bubbleOff();
+    bub.timer = setTimeout(runTips, TIP_MS);
+    if (act) act();
+  });
+
+  async function startAbby() {
+    // Tell the RM whether the local model is running, so they know why Abby may be brief
+    api("/api/rm/assistant/status")
+      .then((st) => {
+        if (!st.running)
+          $("#aiStatus").textContent =
+            "The local model is not running. Start Ollama to chat freely. Until then I answer the questions I know.";
+        else if (!st.has_model)
+          $("#aiStatus").textContent =
+            `The model "${st.model}" is not installed. Check local_model in settings.json.`;
+      })
+      .catch(() => {});
+    const d = await api("/api/rm/followups").catch(() => ({ rows: [] }));
+    const due = d.rows.filter((r) => r.due).length;
+    let greeted = false;
+    try {
+      greeted = sessionStorage.getItem("c404-rm-greeted") === "1";
+    } catch {}
+    bub.tips = tipsFor(due, counts.a90 || 0, greeted);
+    bub.timer = setTimeout(runTips, 1000); // let the page settle first
+  }
+
   // ========== 9.0 Only a relationship manager may open this page ==========
   (async () => {
     const { user } = await (await fetch("/api/auth/me")).json();
@@ -483,7 +777,9 @@
       await fetch("/api/auth/logout", { method: "POST" });
       location.replace("/");
     });
-    loadQueue().catch((err) => toast(err.message));
+    loadQueue()
+      .then(startAbby)
+      .catch((err) => toast(err.message));
     loadFollowups().catch(() => {});
   })();
 })();

@@ -129,9 +129,19 @@
     cursor: pointer;
 }
 
-.row:hover,
+.row:hover {
+    border-color: #9CC4EC;
+}
+
+/* Selected customer: a light blue background, not a dark border */
 .row.on {
-    border-color: var(--navy);
+    background: #DCEBFA;
+    border-color: #9CC4EC;
+}
+
+html[data-theme="dark"] .row.on {
+    background: #1E3A5C;
+    border-color: #3D6A99;
 }
 
 .row .who b {
@@ -560,4 +570,20 @@ html[data-theme="dark"] .prods span {
 .prods .none {
     background: none;
     color: var(--muted);
+}
+
+/* Speech bubble: sized to its text. admin.css sets a 140px minimum, which left empty space */
+.ai-bubble {
+    min-width: 0;
+}
+
+/* Abby says which customer she is looking at */
+.ai-about {
+    padding: 6px 16px 0;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.ai-about[hidden] {
+    display: none;
 }

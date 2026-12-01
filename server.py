@@ -9,6 +9,7 @@ import accounts
 import admin_ai
 import agent_tools
 import local_ai
+import rm_ai
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -71,6 +72,20 @@ LIMIT = CFG["daily_limit"]
 if RUNTIME.exists():
     LIMIT = json.load(open(RUNTIME)).get("daily_limit", LIMIT)
 
+# Model settings and training facts for Abby. An allowlist on purpose: the hashing salt is never included
+MODEL_INFO = {
+    "label": META.get("label"), "asof": META.get("asof"), "train_dates": CFG.get("train_dates"),
+    "train_rows": META.get("train_rows"), "quiet_days": CFG.get("quiet_days"),
+    "replay_roc_auc": META.get("replay_roc_auc"), "features": PARAMS.get("features"),
+    "coef": PARAMS.get("coef"), "intercept": PARAMS.get("intercept"),
+    "mean": PARAMS.get("mean"), "scale": PARAMS.get("scale"),
+    "bands": CFG.get("bands"), "at_risk_bands": CFG.get("at_risk_bands"), "value": CFG.get("value"),
+    "confidence": CFG.get("confidence"), "product_window_days": CFG.get("product_window_days"),
+    "product_min_events": CFG.get("product_min_events"), "daily_limit": LIMIT,
+    "revenue_note": META.get("revenue_note"), "revenue": CFG.get("revenue"),
+    "comparison": COMPARE or None,
+}
+
 # ---- local records (schema is Postgres-compatible) ----
 DB = OUT / "churn404.db"
 def db():
@@ -102,6 +117,12 @@ def done_ids():
 def is_due(k):
     return bool(k) and k["status"] in ("follow_up", "waiting") and (k["follow_up_date"] or "") <= TODAY()
 
+def actions_for(mid):
+    """The last contacts logged for one customer, for Abby."""
+    with db() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT created_at, action, outcome, staff FROM actions WHERE masked_id=? ORDER BY id DESC LIMIT 10", (mid,))]
+
 def assignee_of(mid):
     with db() as c:
         r = c.execute("SELECT assignee FROM assignments WHERE masked_id=?", (mid,)).fetchone()
@@ -125,6 +146,7 @@ def listing(t, limit):
 RM_ROLES = ("rm",)
 # An RM may only call these. Everything else under /api/ is bank-wide and answers them with 403.
 RM_OPEN = {"/api/rm/queue", "/api/rm/followups", "/api/rm/numbers", "/api/rm/report", "/api/settings",
+           "/api/rm/assistant/status",
            "/api/agent/status"}
 RM_BY_ID = ("/api/customer/", "/api/trace/")    # allowed only for a customer in the RM's own branch
 
@@ -610,6 +632,10 @@ class H(BaseHTTPRequestHandler):
                         return self.rm_denied(me, p)
             if p == "/api/report/eod": return self.send(200, build_eod_html(), "text/html")
             if p == "/api/queue": return self.send(200, api_queue(qs))
+            if p == "/api/rm/assistant/status":   # is the local model running, and is it installed?
+                me = self.require(RM_ROLES)
+                if not me: return
+                return self.send(200, rm_ai.ollama_status(LOCAL_MODEL))
             if p == "/api/rm/followups":
                 me = self.require(RM_ROLES)
                 if not me: return
@@ -759,6 +785,24 @@ class H(BaseHTTPRequestHandler):
                     return self.send(400, {"error": "unknown customer or no contact needed"})
                 code, res = save_action(r, body, me["name"])
                 return self.send(code, res)
+            if self.path == "/api/rm/assistant":
+                # Abby for the RM: read-only, own branch only. Logs the kind of question, not the words
+                me = self.require(RM_ROLES)
+                if not me: return
+                cid = str(body.get("customer") or "")
+                share = rm_queue(me)
+                cust = None
+                if cid:
+                    row = in_branch(me, cid)
+                    if not row:
+                        return self.rm_denied(me, f"assistant about {cid}")
+                    cust = rm_ai.build_customer(row, TRACE.get(cid), cases_map().get(cid), actions_for(cid),
+                                                MODEL_INFO, branch_avg=share.get("arpu_usd_pm"))
+                res = rm_ai.answer(me["name"], share, rm_followups(me), str(body.get("text") or "")[:300],
+                                   customer=cust, ask=rm_ai.ask_for(LOCAL_MODEL) if cust else None,
+                                   model=LOCAL_MODEL)
+                self.log(me["username"], "assistant", cid, res.pop("intent"))
+                return self.send(200, res)
             if self.path == "/api/agent":
                 if me["role"] in RM_ROLES:   # this assistant searches the whole bank; the RM gets a branch-only one
                     return self.rm_denied(me, "/api/agent")

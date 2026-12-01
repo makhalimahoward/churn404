@@ -79,6 +79,40 @@
         </section>
     </div>
 
+    <!-- Abby: read-only help for the RM. Speech bubbles sit above the button -->
+    <div class="ai-dock">
+        <div class="ai-bubble" id="aiBubble" role="status" hidden>
+            <button class="ai-bubble-t" id="aiBubbleT" type="button"><span></span></button>
+        </div>
+        <span class="ai-dots" id="aiDots" aria-hidden="true" hidden><b></b><b></b></span>
+        <button class="ai-fab" id="aiFab" type="button" aria-label="Open Abby" aria-expanded="false"
+            aria-controls="aiPanel"><i class="ri-sparkling-2-fill"></i></button>
+        <span class="ai-shadow" aria-hidden="true"></span>
+    </div>
+    <div class="ai-scrim" id="aiScrim" aria-hidden="true"></div>
+    <section class="ai-panel" id="aiPanel" role="dialog" aria-label="Abby, your assistant" hidden>
+        <header class="ai-head">
+            <span class="ai-mark"><i class="ri-sparkling-2-fill"></i></span>
+            <div><b>Abby</b><small>Reads your branch only. Changes nothing.</small></div>
+            <button id="aiExpand" type="button" title="Expand" aria-label="Expand" aria-pressed="false"><i
+                    class="ri-fullscreen-line"></i></button>
+            <button id="aiClear" type="button" title="New chat" aria-label="New chat"><i
+                    class="ri-refresh-line"></i></button>
+            <button id="aiClose" type="button" title="Close" aria-label="Close"><i class="ri-close-line"></i></button>
+        </header>
+        <div class="ai-about" id="aiAbout" hidden></div>
+        <div class="ai-msgs" id="aiMsgs" aria-live="polite"></div>
+        <div class="ai-chips" id="aiChips"></div>
+        <div class="ai-foot">
+            <div class="ai-row">
+                <textarea id="aiIn" rows="1" placeholder="Ask about your list…" aria-label="Message"></textarea>
+                <button class="ai-send" id="aiSend" type="button" aria-label="Send"><i
+                        class="ri-arrow-up-line"></i></button>
+            </div>
+            <p class="ai-note" id="aiStatus">Runs on this computer. Reads your branch only, and changes nothing.</p>
+        </div>
+    </section>
+
     <div class="toast" id="toast"></div>
     <script src="/assets/js/rm.js" defer></script>
 </body>
