@@ -64,6 +64,14 @@
       status: "resolved",
       reason: "Customer asked to leave",
       label: "Lost",
+      why: true, // also asks why they are leaving
+    },
+    complaint: {
+      status: "follow_up",
+      reason: "Raised a complaint",
+      label: "Raised a complaint",
+      date: true,
+      needNote: true,
     },
     noanswer: {
       status: "follow_up",
@@ -78,6 +86,25 @@
       date: true,
     },
   };
+
+  // Why a customer is leaving. Must match LOST_REASONS in server.py
+  const LOST_WHY = ["Fees", "Service", "Competitor", "Moved", "Other"];
+  // Account issues, read from the bank's own blocked reason on each customer
+  const ACC = [
+    ["all", "All"],
+    ["kyc", "ID check", /ID (check|review)/i],
+    ["frozen", "Frozen", /frozen/i],
+    ["dormant", "Dormant", /dormant/i],
+    ["restricted", "Restricted", /restricted/i],
+    ["risk", "High risk rating", /risk rating/i],
+  ];
+  const accIssues = (r) =>
+    String(r.blocked_reason || "")
+      ? ACC.filter(([k, , re]) => re && re.test(r.blocked_reason)).map(
+          (a) => a[0],
+        )
+      : [];
+  let accF = "all";
 
   let rows = [];
   let counts = {};
@@ -119,6 +146,7 @@
   const SECTIONS = {
     calls: "#v-calls",
     followups: "#v-followups",
+    accounts: "#v-accounts",
     numbers: "#v-numbers",
   };
 
@@ -130,6 +158,7 @@
       $(sel).hidden = k !== name;
     });
     if (name === "followups") loadFollowups();
+    if (name === "accounts") renderAccounts();
     if (name === "numbers") loadNumbers();
   }
 
@@ -235,6 +264,7 @@
     renderTiles();
     renderAlerts();
     renderList();
+    renderAccounts();
   }
 
   // ========== 4.0 The customer card ==========
@@ -579,6 +609,10 @@
             .join("")}
         </select><i class="ri-arrow-down-s-line" aria-hidden="true"></i></span>
       </div>
+      <span class="sel" id="whyWrap" hidden><select class="field" id="lostWhy" aria-label="Why are they leaving">
+        <option value="">Why are they leaving?</option>
+        ${LOST_WHY.map((w) => `<option value="${esc(w)}">${esc(w)}</option>`).join("")}
+      </select><i class="ri-arrow-down-s-line" aria-hidden="true"></i></span>
       <textarea class="field" id="fnote" rows="1" maxlength="200" placeholder="A short note (optional)"></textarea>
       <button class="btn go" id="saveBtn" type="button"><i class="ri-check-line"></i>Save</button>`;
   }
@@ -604,6 +638,35 @@
       : `<p class="empty" style="padding:30px 0">No follow-ups booked for your branch.</p>`;
   }
 
+  // ========== 5.5 Accounts: ID checks and account problems ==========
+  function renderAccounts() {
+    const flagged = rows.filter((r) => accIssues(r).length);
+    const n = (k) =>
+      flagged.filter((r) => k === "all" || accIssues(r).includes(k)).length;
+    $("#acFilters").innerHTML = ACC.map(
+      ([k, label]) =>
+        `<button type="button" class="af ${accF === k ? "on" : ""}" data-acc="${k}">${label} (${n(k)})</button>`,
+    ).join("");
+    const list = flagged.filter(
+      (r) => accF === "all" || accIssues(r).includes(accF),
+    );
+    $("#acShown").textContent = `${list.length} of ${flagged.length} flagged`;
+    const badge = $("#acCount");
+    badge.textContent = flagged.length;
+    badge.hidden = flagged.length === 0;
+    $("#acRows").innerHTML = list.length
+      ? list
+          .map((r) => {
+            const t = T[r.type] || T.leave;
+            return `<button class="row" data-id="${esc(r.masked_id)}">
+            <div class="who"><b>${esc(r.masked_id)}</b><span>${esc(r.segment)} · ${esc(r.blocked_reason)}</span></div>
+            <div><span class="chip ${esc(r.type)}"><i class="${t.icon}"></i>${t.label}</span></div>
+          </button>`;
+          })
+          .join("")
+      : `<p class="empty" style="padding:30px 0">No accounts need attention here.</p>`;
+  }
+
   // ========== 6.0 My numbers ==========
   async function loadNumbers() {
     const d = await api("/api/rm/numbers");
@@ -616,18 +679,46 @@
         `USD ${d.revenue_kept_usd_est.toLocaleString("en-GB")}`,
         "Revenue kept (estimate)",
       ],
+      ["ri-speed-line", d.calls_per_day, "Calls per day"],
+      [
+        "ri-percent-line",
+        d.save_rate_pct == null ? "-" : `${d.save_rate_pct}%`,
+        "Save rate (saved of saved + lost)",
+      ],
+      ["ri-customer-service-2-line", d.complaints, "Complaints raised"],
     ]
       .map(
         ([icon, n, label]) =>
           `<div class="tile"><span class="ic"><i class="${icon}"></i></span><b>${n}</b><span>${label}</span></div>`,
       )
       .join("");
+    const reasons = Object.entries(d.lost_reasons || {}).sort(
+      (a, b) => b[1] - a[1],
+    );
+    const top = reasons.length ? reasons[0][1] : 1;
+    $("#numLost").textContent = d.lost
+      ? plural(d.lost, "customer") + " lost"
+      : "";
+    $("#numReasons").innerHTML = reasons.length
+      ? reasons
+          .map(
+            ([w, c]) =>
+              `<div class="bar"><span>${esc(w)}</span><i style="width:${Math.round((100 * c) / top)}%"></i><b>${c}</b></div>`,
+          )
+          .join("")
+      : `<p class="empty" style="padding:14px 0">Nobody lost this week.</p>`;
   }
 
   // ========== 7.0 Clicks ==========
   document.addEventListener("click", async (e) => {
     const sec = e.target.closest("#nav [data-v]");
     if (sec) return show(sec.dataset.v);
+
+    const ac = e.target.closest("[data-acc]");
+    if (ac) {
+      accF = ac.dataset.acc;
+      return renderAccounts();
+    }
 
     const af = e.target.closest("[data-alert]");
     if (af) {
@@ -670,6 +761,12 @@
       const fdate = $("#fdate").value;
       if (o.date && (!fdate || fdate < today()))
         return toast("Pick a follow-up date from today onwards");
+      const why = o.why ? $("#lostWhy").value : "";
+      if (o.why && !why) return toast("Choose why they are leaving");
+      if (o.needNote && !$("#fnote").value.trim())
+        return toast("Describe the complaint in the note");
+      if (why === "Other" && !$("#fnote").value.trim())
+        return toast("Type what happened in the note");
       try {
         await api("/api/action", {
           masked_id: current.masked_id,
@@ -677,6 +774,7 @@
           reason: o.reason,
           note: $("#fnote").value.trim(),
           follow_up_date: o.date ? fdate : "",
+          lost_reason: why,
         });
         saved +=
           o.status === "resolved" && o.reason.startsWith("Customer confirmed")
@@ -693,6 +791,17 @@
         toast(err.message);
       }
     }
+  });
+
+  // Show the "why are they leaving" choice only for Lost
+  document.addEventListener("change", (e) => {
+    if (e.target.id !== "outcome") return;
+    const o = OUTCOMES[e.target.value];
+    $("#whyWrap").hidden = !(o && o.why);
+    $("#fnote").placeholder =
+      o && o.needNote
+        ? "Describe the complaint (required)"
+        : "A short note (optional)";
   });
 
   // Search as you type

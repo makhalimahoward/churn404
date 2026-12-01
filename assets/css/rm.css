@@ -870,3 +870,35 @@ html[data-theme="dark"] .modal-tabs button.on {
     font-weight: 600;
     margin-bottom: 8px;
 }
+
+/* ----- numbers: why customers left ----- */
+.bars {
+    display: grid;
+    gap: 8px;
+    padding-top: 6px;
+}
+
+.bar {
+    display: grid;
+    grid-template-columns: 90px 1fr 28px;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+}
+
+.bar i {
+    display: block;
+    height: 10px;
+    border-radius: 6px;
+    background: var(--brand, #0b559f);
+    min-width: 4px;
+}
+
+.bar b {
+    font-weight: 600;
+    text-align: right;
+}
+
+.sel[hidden] {
+    display: none;
+}

@@ -37,7 +37,17 @@ CONTENT_TYPES = {"html": "text/html", "css": "text/css", "js": "application/java
 #   resolved    closed for a stated reason
 RESOLVE_REASONS = ["Problem fixed", "Customer confirmed they are staying", "Customer asked to leave",
                    "No response after 3 attempts", "Not eligible", "Other"]
-KEEP_OPEN_REASONS = ["Needs another call", "Waiting on customer", "Other"]
+KEEP_OPEN_REASONS = ["Needs another call", "Waiting on customer", "Raised a complaint", "Other"]
+LEFT_REASON = "Customer asked to leave"
+COMPLAINT_REASON = "Raised a complaint"
+# When a customer asks to leave, the RM also records why. Kept at the front of the note, so no new column
+LOST_REASONS = ["Fees", "Service", "Competitor", "Moved", "Other"]
+NOTE_SEP = " \u00b7 "
+
+def lost_reason_of(k):
+    """The 'why they left' recorded on a resolved case, or 'Not recorded' for older cases without one."""
+    head = (k.get("note") or "").split(NOTE_SEP)[0].strip()
+    return head if head in LOST_REASONS else "Not recorded"
 ACTION_LABEL = {"resolved": "Resolved", "follow_up": "Follow-up booked",
                 "waiting": "Waiting on customer", "open": "Reopened"}
 
@@ -158,7 +168,7 @@ def in_branch(me, mid):
 RM_FIELDS = ["rank", "masked_id", "segment", "type", "action", "risk_band", "score", "confidence", "reason_1", "reason_2",
              "product_suggestion", "offer_status", "eligible", "blocked_reason", "native_currency",
              "balance_usd_est", "est_annual_revenue_usd", "revenue_pm_usd", "products", "alert", "churn_days",
-             "churn_window", "days_quiet", "usual_gap_days", "txns_30d", "txns_90d", "last_txn_date", "signal"]
+             "churn_window", "days_quiet", "usual_gap_days", "txns_30d", "txns_90d", "last_txn_date", "signal", "kyc_status", "customer_status"]
 _CONTACTS = None
 
 
@@ -257,16 +267,28 @@ def rm_followups(me):
 
 
 def rm_numbers(me):
-    """This RM's week: calls logged, customers saved, and the estimated revenue kept. Revenue is an estimate."""
+    """This RM's week: calls logged, customers saved, the estimated revenue kept, and what customers told us.
+    Revenue is an estimate. Save rate = saved / (saved + lost) among cases closed this week."""
     cm = cases_map()
     today = TODAY()
-    monday = (datetime.date.fromisoformat(today) - datetime.timedelta(days=datetime.date.fromisoformat(today).weekday())).isoformat()
+    day = datetime.date.fromisoformat(today)
+    monday = (day - datetime.timedelta(days=day.weekday())).isoformat()
     mine = [(mid, k) for mid, k in cm.items() if k.get("staff") == me["name"]]
     week = [(mid, k) for mid, k in mine if (k.get("updated_at") or "")[:10] >= monday]
     saved = [(mid, k) for mid, k in week if k["status"] == "resolved" and k["reason"] == "Customer confirmed they are staying"]
+    lost = [(mid, k) for mid, k in week if k["status"] == "resolved" and k["reason"] == LEFT_REASON]
+    complaints = [(mid, k) for mid, k in week if k["reason"] == COMPLAINT_REASON]
     kept = sum(float(BY_ID[mid].get("est_annual_revenue_usd") or 0) for mid, _ in saved if mid in BY_ID)
+    reasons = {}
+    for _, k in lost:
+        w = lost_reason_of(k)
+        reasons[w] = reasons.get(w, 0) + 1
+    closed = len(saved) + len(lost)
     return {"week_from": monday, "calls_logged": len(week), "saved": len(saved),
-            "revenue_kept_usd_est": round(kept, 2), "estimate_note": "Revenue kept is an estimate"}
+            "revenue_kept_usd_est": round(kept, 2), "estimate_note": "Revenue kept is an estimate",
+            "calls_per_day": round(len(week) / (day.weekday() + 1), 1),
+            "lost": len(lost), "save_rate_pct": round(100 * len(saved) / closed) if closed else None,
+            "complaints": len(complaints), "lost_reasons": reasons}
 
 
 def api_queue(qs):
@@ -335,6 +357,15 @@ def save_action(r, body, staff=STAFF):
         reason, note, fdate = "", "", ""
     if reason == "Other" and not note:
         return 400, {"error": "type what happened"}
+    if reason == COMPLAINT_REASON and not note:
+        return 400, {"error": "describe the complaint"}
+    if status == "resolved" and reason == LEFT_REASON:
+        lost = str(body.get("lost_reason") or "").strip()
+        if lost not in LOST_REASONS:
+            return 400, {"error": "choose why the customer is leaving"}
+        if lost == "Other" and not note:
+            return 400, {"error": "type what happened"}
+        note = (lost + (NOTE_SEP + note if note else ""))[:200]
 
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     with db() as c:
