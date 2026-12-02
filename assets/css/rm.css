@@ -1040,6 +1040,7 @@ html[data-theme="dark"] .modal-tabs button.on {
 
 /* ----- Accounts, Follow-ups and Feedback: the list scrolls inside its card, not the whole page ----- */
 #v-accounts:not([hidden]),
+#v-campaigns:not([hidden]),
 #v-followups:not([hidden]),
 #v-feedback:not([hidden]) {
     display: flex;
@@ -1049,9 +1050,64 @@ html[data-theme="dark"] .modal-tabs button.on {
 }
 
 #v-accounts .rows,
+#v-campaigns .rows,
 #v-followups .rows,
 #v-feedback .rows {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+}
+
+/* ----- Campaign calls: one compact card per customer ----- */
+.ct {
+    padding: 12px 16px;
+    margin-bottom: 10px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--page);
+}
+
+.ct-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+}
+
+.ct-top b {
+    font-size: 14.5px;
+}
+
+.ct-act {
+    margin-left: auto;
+    font-size: 12.5px;
+    color: var(--navy);
+}
+
+.ct-script {
+    margin: 6px 0 10px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--muted);
+}
+
+.ct .btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 0;
+}
+
+.ct .btn,
+.ct .btn.go {
+    width: auto;
+    margin: 0;
+    padding: 7px 14px;
+    font-size: 12.5px;
+}
+
+.ct-done {
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
 }

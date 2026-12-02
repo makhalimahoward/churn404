@@ -875,14 +875,13 @@
       ? d.rows
           .map(
             (r) => `
-          <div class="row">
-            <div><b>${esc(r.masked_id)}</b> <span class="muted">${esc(r.campaign)}</span></div>
-            <div class="muted">${esc(r.action)}</div>
-            <div class="muted">${esc(r.script)}</div>
+          <div class="ct">
+            <div class="ct-top"><b>${esc(r.masked_id)}</b><span class="chip grow">${esc(r.campaign)}</span><span class="ct-act">${esc(r.action)}</span></div>
+            <p class="ct-script">${esc(r.script)}</p>
             ${
               r.status === "open"
-                ? `<div class="btns">${CT_OUTCOMES.map((o) => `<button class="btn btn-ghost" type="button" data-ct-done="${r.id}" data-outcome="${esc(o)}">${esc(o)}</button>`).join("")}</div>`
-                : `<div class="muted">Done: ${esc(r.outcome)}</div>`
+                ? `<div class="btns">${CT_OUTCOMES.map((o, i) => `<button class="btn ${i === 0 ? "go" : "ghost"}" type="button" data-ct-done="${r.id}" data-outcome="${esc(o)}">${esc(o)}</button>`).join("")}</div>`
+                : `<p class="ct-done"><i class="ri-check-line"></i> Done: ${esc(r.outcome)}</p>`
             }
           </div>`,
           )
