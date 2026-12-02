@@ -166,6 +166,7 @@
     accounts: "#v-accounts",
     feedback: "#v-feedback",
     numbers: "#v-numbers",
+    campaigns: "#v-campaigns",
   };
 
   function show(name) {
@@ -179,6 +180,8 @@
     if (name === "accounts") renderAccounts();
     if (name === "feedback") loadFeedback().catch((e) => toast(e.message));
     if (name === "numbers") loadNumbers();
+    if (name === "campaigns")
+      loadCampaignTasks().catch((e) => toast(e.message));
   }
 
   // ========== 3.0 Calls: tiles and the list ==========
@@ -855,10 +858,56 @@
       : `<p class="empty" style="padding:14px 0">Nobody lost this week.</p>`;
   }
 
+  // ========== 6.0 Campaign calls: approved campaigns, Save now customers in this branch ==========
+  const CT_OUTCOMES = [
+    "Reached, agreed to stay",
+    "Reached, not interested",
+    "Not reached",
+  ];
+  async function loadCampaignTasks() {
+    const d = await api("/api/rm/campaign-tasks");
+    const open = d.rows.filter((r) => r.status === "open").length;
+    const badge = $("#ctCount");
+    badge.textContent = open;
+    badge.hidden = open === 0;
+    $("#ctShown").textContent = `${open} open, ${d.rows.length - open} done`;
+    $("#ctRows").innerHTML = d.rows.length
+      ? d.rows
+          .map(
+            (r) => `
+          <div class="row">
+            <div><b>${esc(r.masked_id)}</b> <span class="muted">${esc(r.campaign)}</span></div>
+            <div class="muted">${esc(r.action)}</div>
+            <div class="muted">${esc(r.script)}</div>
+            ${
+              r.status === "open"
+                ? `<div class="btns">${CT_OUTCOMES.map((o) => `<button class="btn btn-ghost" type="button" data-ct-done="${r.id}" data-outcome="${esc(o)}">${esc(o)}</button>`).join("")}</div>`
+                : `<div class="muted">Done: ${esc(r.outcome)}</div>`
+            }
+          </div>`,
+          )
+          .join("")
+      : `<p class="empty">No approved campaign calls in your branch.</p>`;
+  }
+  async function markCampaignTask(id, outcome) {
+    const res = await fetch(`/api/rm/campaign-tasks/${id}/done`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ outcome }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) return toast(j.error || "Could not save");
+    toast("Saved");
+    loadCampaignTasks();
+  }
+
   // ========== 7.0 Clicks ==========
   document.addEventListener("click", async (e) => {
     const sec = e.target.closest("#nav [data-v]");
     if (sec) return show(sec.dataset.v);
+
+    const ct = e.target.closest("[data-ct-done]");
+    if (ct) return markCampaignTask(ct.dataset.ctDone, ct.dataset.outcome);
 
     const ac = e.target.closest("[data-acc]");
     if (ac) {

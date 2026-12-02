@@ -18,6 +18,7 @@
         <div class="logo" title="BancABC"><img src="/assets/images/logo-two-mark.png" alt="BancABC"></div>
         <a data-v="calls" class="on"><i class="ri-phone-line"></i>Calls</a>
         <a data-v="followups"><i class="ri-bookmark-line"></i>Follow-ups<em id="fuCount" hidden></em></a>
+        <a data-v="campaigns"><i class="ri-megaphone-line"></i>Campaigns<em id="ctCount" hidden></em></a>
         <a data-v="accounts"><i class="ri-shield-user-line"></i>Accounts<em id="acCount" hidden></em></a>
         <a data-v="feedback"><i class="ri-chat-quote-line"></i>Feedback</a>
         <a data-v="numbers"><i class="ri-bar-chart-2-line"></i>Numbers</a>
@@ -71,6 +72,12 @@
         <section class="card list" id="v-followups" hidden>
             <div class="list-h"><b style="font-weight:400">Follow-ups</b><span id="fuShown"></span></div>
             <div class="rows scroll" id="fuRows"></div>
+        </section>
+
+        <!-- Campaigns: approved campaign calls in this branch. Save now customers only; keep warm goes to the channel team -->
+        <section class="card list" id="v-campaigns" hidden>
+            <div class="list-h"><b style="font-weight:400">Campaign calls</b><span id="ctShown"></span></div>
+            <div class="rows scroll" id="ctRows"></div>
         </section>
 
         <!-- Accounts: customers whose ID check, account or status needs attention -->

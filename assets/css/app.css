@@ -350,6 +350,75 @@
     }
 }
 
+/* ===== 9.0 Product modal ===== */
+.mk-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(10, 20, 40, .35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 50
+}
+
+.mk-modal[hidden] {
+    display: none
+}
+
+.mk-sheet {
+    background: var(--card, var(--page));
+    border-radius: 20px;
+    box-shadow: var(--raise);
+    max-width: 780px;
+    width: 100%;
+    max-height: 86vh;
+    overflow: auto;
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px
+}
+
+.mk-sheet-h {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px
+}
+
+.mk-sheet-h b {
+    font-weight: 500;
+    font-size: 18px;
+    color: var(--ink)
+}
+
+.mk-x {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 20px;
+    cursor: pointer
+}
+
+.mk-sheet .mk-sub b {
+    color: var(--ink);
+    font-weight: 500
+}
+
+.mk-scroll {
+    overflow-x: auto
+}
+
+[data-prod] {
+    cursor: pointer
+}
+
+[data-prod]:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px
+}
+
 /* ---- assistant (unchanged) ---- */
 .ai-fab .ri-close-line {
     display: none
@@ -473,7 +542,7 @@
 /* ===== 7.0 Hero KPI row: five tiles fit the hero, wrap on narrow screens ===== */
 .hero .tiles {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
     gap: 10px;
     width: 100%
 }
@@ -506,14 +575,132 @@
     min-width: 0
 }
 
-@media (max-width: 1100px) {
-    .hero .tiles {
-        grid-template-columns: repeat(3, minmax(0, 1fr))
-    }
+
+/* ===== 10.0 One screen: the panel scrolls, the page does not ===== */
+html,
+body {
+    height: 100%;
+    overflow: hidden
 }
 
-@media (max-width: 640px) {
-    .hero .tiles {
-        grid-template-columns: repeat(2, minmax(0, 1fr))
-    }
+.content {
+    height: 100vh;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    min-height: 0
+}
+
+.content>.hero {
+    flex: none
+}
+
+.content>.other {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto
+}
+
+/* ===== 11.0 Hero tiles: the value never truncates, the label gives way ===== */
+.hero .tiles .tile b {
+    flex: none;
+    overflow: visible;
+    text-overflow: clip;
+    min-width: auto
+}
+
+.hero .tiles .tile span:not(.ic) {
+    flex: 1 1 0;
+    min-width: 0
+}
+
+/* ===== 12.0 Panel scrollbar: thin and quiet ===== */
+.other,
+section.other {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(11, 85, 159, .18) transparent
+}
+
+.other::-webkit-scrollbar,
+section.other::-webkit-scrollbar {
+    width: 6px;
+    background: transparent
+}
+
+.other::-webkit-scrollbar-track,
+section.other::-webkit-scrollbar-track {
+    background: transparent
+}
+
+.other::-webkit-scrollbar-thumb,
+section.other::-webkit-scrollbar-thumb {
+    background: rgba(11, 85, 159, .18);
+    border-radius: 99px
+}
+
+/* ===== 13.0 Dropdowns: native arrow hidden, Remix chevron in its place ===== */
+.sel {
+    position: relative;
+    display: flex;
+    width: 100%
+}
+
+.sel select {
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    padding-right: 34px;
+    width: 100%
+}
+
+.sel select::-ms-expand {
+    display: none
+}
+
+.sel i {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+    color: var(--blue);
+    font-size: 16px
+}
+
+/* ===== 14.0 Campaign list items: the shared neu-glass look, without the default button outline ===== */
+.camp-row {
+    border: 0;
+    border-image: none;
+    outline: none;
+    font: inherit
+}
+
+.camp-row:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px
+}
+
+/* ===== 15.0 Campaign list items: neu raised shell with the neu-glass fill, selected state keeps the shadow ===== */
+.camp-row {
+    background: var(--glass-card);
+    border: 1px solid var(--glass-border);
+    box-shadow:
+        0 0 .3rem var(--shadow-dark),
+        5px 5px .5rem var(--shadow-light),
+        5px 5px .6rem var(--shadow-dark),
+        inset 1px 1px #fff,
+        inset -1px -1px #fff,
+        inset 4px 4px .2rem #00000010;
+}
+
+.camp-row.on {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+    box-shadow:
+        0 0 .3rem var(--shadow-dark),
+        5px 5px .5rem var(--shadow-light),
+        5px 5px .6rem var(--shadow-dark),
+        inset 1px 1px #fff,
+        inset -1px -1px #fff,
+        inset 4px 4px .2rem #00000010;
 }

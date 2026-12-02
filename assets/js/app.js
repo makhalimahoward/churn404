@@ -80,7 +80,7 @@ const hbars = (rows, top = 6) => {
 };
 const card = (
   c,
-) => `<article class="mk-card${c.wide ? " mk-wide" : ""}${c.hot ? " hot" : ""}">
+) => `<article class="mk-card${c.wide ? " mk-wide" : ""}${c.hot ? " hot" : ""}"${c.attrs ? " " + c.attrs : ""}>
   <header><i class="${c.icon}"></i><h3>${c.title}</h3></header>
   ${c.big != null ? `<div class="mk-big">${c.big}</div>` : ""}
   ${c.sub ? `<p class="mk-sub">${c.sub}</p>` : ""}
@@ -177,14 +177,14 @@ async function vAudiences() {
   const CAP = (await api("/api/settings")).daily_limit || 25;
   return `<div class="mk-tools">
       <span>Branch</span>
-      <select class="mini" id="audBranch" aria-label="Branch">
+      <span class="sel"><select class="mini" id="audBranch" aria-label="Branch">
         <option value="">All branches</option>${AUD.branches
           .map(
             (b) =>
               `<option ${b === AUD_BRANCH ? "selected" : ""}>${esc(b)}</option>`,
           )
           .join("")}
-      </select>
+      </select><i class="ri-arrow-down-s-line" aria-hidden="true"></i></span>
       <span>${n0(AUD.suppressed)} held back: asked to leave or raised a complaint</span>
     </div>
     <div class="mk-grid">${AUD.audiences
@@ -208,31 +208,59 @@ async function vAudiences() {
 }
 
 /* ---- Products: real BancABC products only ---- */
+let PROD_SHOW_ALL = false;
 function vProducts() {
   const P = OV.products;
-  const cards = P.products.map((p) => {
+  const NEEDS = {
+    Student: "Needs a student flag or date of birth. Neither is in the queue.",
+    "School Fees Loan": "Needs school fee payment history. Not in the queue.",
+    "City Hopper": "Needs the product definition from the product team.",
+    "Salary-Based Loan":
+      "Loans are for staff review only, per the concept paper.",
+    "Visa Travel": "Not one of the concept paper's product rules.",
+  };
+  const items = P.products.map((p) => {
     const remit = p.product === "Receiving remittances";
+    const live = remit ? p.feedback_entries > 0 : p.customers > 0;
     const big = remit ? n0(p.feedback_entries) : n0(p.customers);
     const sub = remit
       ? "RM feedback entries that mention remittances or family abroad"
       : `Eligible customers · ${n0(p.blocked)} blocked`;
-    const action = remit
+    const main = remit
       ? btnOff("RM feedback only")
       : p.customers
         ? btn(dl("cross_sell", "", p.product), "Download CSV")
-        : btnOff("No signal yet");
-    return card({
+        : btnOff(
+            NEEDS[p.product]
+              ? NEEDS[p.product].startsWith("Needs")
+                ? "Needs data"
+                : "Not scored"
+              : "No suggestion yet",
+          );
+    const details = remit
+      ? ""
+      : `<button class="mk-btn ghost" type="button" data-open="${esc(p.product)}"><i class="ri-information-line"></i>Details</button>`;
+    const html = card({
       icon: "ri-shopping-bag-3-line",
       title: esc(p.product),
       big,
       sub,
       body: p.avg_value
         ? `<p class="mk-muted">Average value score ${p.avg_value}</p>`
-        : "",
-      action,
+        : NEEDS[p.product]
+          ? `<p class="mk-muted">${NEEDS[p.product]}</p>`
+          : "",
+      action: main + details,
     });
+    return { live, html };
   });
-  return `<div class="mk-grid">${cards.join("")}</div>
+  const shown = items.filter((x) => x.live).map((x) => x.html);
+  const hidden = items.filter((x) => !x.live).map((x) => x.html);
+  const toggle = hidden.length
+    ? `<div class="mk-tools"><button class="mk-btn ghost" type="button" data-toggle-products>${PROD_SHOW_ALL ? "Hide" : "Show"} ${hidden.length} products with no suggestions</button></div>`
+    : "";
+  return `<div class="mk-grid">${shown.join("")}${PROD_SHOW_ALL ? hidden.join("") : ""}</div>
+    ${toggle}
     ${note(esc(P.note))}
     ${P.unmapped_suggestions ? note(`${n0(P.unmapped_suggestions)} model suggestions do not map to a real product, so they are left out.`) : ""}`;
 }
@@ -384,33 +412,29 @@ $("#view").addEventListener("change", (e) => {
 });
 
 function tiles() {
-  if (!OV) return;
+  const bt = OV.by_type || {};
   const t = [
-    ["ri-team-line", n0(OV.customers), "Customers watched", "", "overview"],
-    ["ri-fire-line", n0(OV.by_type.save || 0), "Save now", "hot", "audiences"],
-    ["ri-chat-1-line", n0(OV.by_type.warm || 0), "Keep warm", "", "audiences"],
-    [
-      "ri-shield-check-line",
-      pct(OV.outcomes.save_rate_pct),
-      "Save rate",
-      "",
-      "overview",
-    ],
+    ["ri-team-line", OV.customers, "Customers watched", "", "overview"],
+    ["ri-fire-line", bt.save, "Save now", "hot", "audiences"],
+    ["ri-chat-1-line", bt.warm, "Keep warm", "", "audiences"],
+    ["ri-seedling-line", bt.grow, "Grow", "", "products"],
+    ["ri-moon-line", bt.leave, "Leave alone", "", "leaving"],
   ];
   $("#kpis").innerHTML = t
     .map(
-      (x) =>
-        `<button class="tile ${x[3]}" data-v="${x[4]}" type="button"><span class="ic"><i class="${x[0]}"></i></span><b>${x[1]}</b><span>${x[2]}</span></button>`,
+      ([ic, v, label, hot, go]) =>
+        `<button class="tile ${hot}" type="button" data-v="${go}"><span class="ic"><i class="${ic}"></i></span><b>${n0(v)}</b><span>${label}</span></button>`,
     )
     .join("");
-  if (OV.asof)
-    $("#date").textContent =
-      "Replay · " +
-      new Date(OV.asof).toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      });
+  const asof = OV.asof || "2026-08-01";
+  $("#date").textContent =
+    "Replay · " +
+    new Date(asof + "T00:00:00Z").toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    });
 }
 /* ---- Campaigns: draft, approval, send, control group, results ---- */
 let CAMP_SEL = null;
@@ -462,10 +486,10 @@ async function vCampaigns() {
       <header><i class="ri-add-circle-line"></i><h3>New campaign</h3></header>
       <div class="camp-grid">
         <label>Name<input id="cName" class="mini" maxlength="80" placeholder="e.g. Fees review, Mutare, March"></label>
-        <label>Audience<select id="cKind" class="mini">${opt(A.audiences.map((a) => [a.key, `${a.label} (${n0(a.customers)})`]))}</select></label>
-        <label>Branch<select id="cBranch" class="mini"><option value="">All branches</option>${opt(A.branches.map((b) => [b, b]))}</select></label>
-        <label>Offer product<select id="cProd" class="mini"><option value="">No product, message only</option>${opt(OV.products.products.map((p) => [p.product, p.product]))}</select></label>
-        <label>Message<select id="cMsg" class="mini">${opt(Object.entries(L.messages).map(([k, m]) => [k, m.label]))}</select></label>
+        <label>Audience<span class="sel"><select id="cKind" class="mini">${opt(A.audiences.map((a) => [a.key, `${a.label} (${n0(a.customers)})`]))}</select><i class="ri-arrow-down-s-line" aria-hidden="true"></i></span></label>
+        <label>Branch<span class="sel"><select id="cBranch" class="mini"><option value="">All branches</option>${opt(A.branches.map((b) => [b, b]))}</select><i class="ri-arrow-down-s-line" aria-hidden="true"></i></span></label>
+        <label>Offer product<span class="sel"><select id="cProd" class="mini"><option value="">No product, message only</option>${opt(OV.products.products.map((p) => [p.product, p.product]))}</select><i class="ri-arrow-down-s-line" aria-hidden="true"></i></span></label>
+        <label>Message<span class="sel"><select id="cMsg" class="mini">${opt(Object.entries(L.messages).map(([k, m]) => [k, m.label]))}</select><i class="ri-arrow-down-s-line" aria-hidden="true"></i></span></label>
         <label>Control group, %<input id="cPct" class="mini" type="number" min="0" max="20" value="10"></label>
       </div>
       <footer><button class="mk-btn" type="button" data-camp-act="new">Save as draft</button></footer>
@@ -475,7 +499,7 @@ async function vCampaigns() {
         .map(
           (
             c,
-          ) => `<button class="camp-row${sel && sel.id === c.id ? " on" : ""}" type="button" data-camp-sel="${c.id}">
+          ) => `<button class="camp-row neu neu-card neu-glass${sel && sel.id === c.id ? " on" : ""}" type="button" data-camp-sel="${c.id}">
         <span class="camp-name">${esc(c.name)}</span>
         <span class="camp-st">${STATUS_LABEL[c.status] || esc(c.status)}</span>
         <span class="mk-muted">${esc(c.audience_kind)}${c.branch ? " · " + esc(c.branch) : ""}${c.product ? " · " + esc(c.product) : ""} · ${c.control_pct}% control</span>
@@ -550,6 +574,78 @@ async function campClick(e) {
   }
 }
 $("#view").addEventListener("click", campClick);
+
+/* ---- Product modal: what the product is, the rule, and the customers it suggests ---- */
+const prodModal = () => {
+  let m = document.getElementById("prodModal");
+  if (!m) {
+    m = document.createElement("div");
+    m.id = "prodModal";
+    m.className = "mk-modal";
+    m.hidden = true;
+    m.innerHTML = `<div class="mk-sheet" role="dialog" aria-modal="true"></div>`;
+    m.addEventListener("click", (e) => {
+      if (e.target === m || e.target.closest("[data-close]")) m.hidden = true;
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") m.hidden = true;
+    });
+    document.body.appendChild(m);
+  }
+  return m;
+};
+const sheetNum = (x) => (x == null ? "not in queue yet" : n0(x));
+function renderProduct(d) {
+  const rows = d.sample
+    .map(
+      (s) =>
+        `<tr><td>${esc(s.masked_id)}</td><td>${esc(s.branch)}</td><td>${esc(s.reason)}</td>` +
+        `<td class="n">${sheetNum(s.cash_deposits)}</td><td class="n">${sheetNum(s.card_spends)}</td>` +
+        `<td class="n">${sheetNum(s.forex_buys)}</td><td class="n">${s.income_usd_pm == null ? "not in queue yet" : usd(s.income_usd_pm)}</td></tr>`,
+    )
+    .join("");
+  return (
+    `<div class="mk-sheet-h"><b>${esc(d.product)}</b>` +
+    `<button class="mk-x" type="button" data-close aria-label="Close"><i class="ri-close-line"></i></button></div>` +
+    `<p class="mk-sub"><b>What it is.</b> ${esc(d.what)}</p>` +
+    `<p class="mk-sub"><b>Who it is suggested to.</b> ${esc(d.rule)}</p>` +
+    `<p class="mk-big">${n0(d.count)} <span class="mk-muted">customers</span></p>` +
+    (d.count
+      ? `<div class="mk-tools"><span>Top ${d.sample.length} by value. IDs are masked.</span>${btn(dl("cross_sell", "", d.product), "Download all CSV")}</div>` +
+        `<div class="mk-scroll"><table class="mk-table"><tr><th>Customer</th><th>Branch</th><th>Why</th>` +
+        `<th class="n">Cash deposits</th><th class="n">Card spends</th><th class="n">Forex buys</th><th class="n">Income/month</th></tr>${rows}</table></div>`
+      : "") +
+    `<p class="mk-note"><i class="ri-information-line"></i> Counts cover the recent window set in settings. ` +
+    `"not in queue yet" means the pipeline has not been rerun since these columns were added.</p>`
+  );
+}
+async function openProduct(name) {
+  const m = prodModal();
+  m.querySelector(".mk-sheet").innerHTML = `<p class="mk-muted">Loading…</p>`;
+  m.hidden = false;
+  try {
+    const d = await api(`/api/marketing/product/${enc(name)}`);
+    m.querySelector(".mk-sheet").innerHTML = renderProduct(d);
+  } catch (err) {
+    m.querySelector(".mk-sheet").innerHTML =
+      `<p class="mk-muted">Could not load ${esc(name)}.</p>`;
+  }
+}
+$("#view").addEventListener("click", (e) => {
+  const pr = e.target.closest("[data-open]");
+  if (pr) openProduct(pr.dataset.open);
+});
+$("#view").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.matches("[data-open]"))
+    openProduct(e.target.dataset.open);
+});
+
+$("#view").addEventListener("click", (e) => {
+  if (e.target.closest("[data-toggle-products]")) {
+    PROD_SHOW_ALL = !PROD_SHOW_ALL;
+    render();
+  }
+});
 
 /* ---- AI assistant. The server (server.py) holds the tools; this is only the chat UI. ---- */
 (() => {

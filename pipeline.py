@@ -88,13 +88,25 @@ def snapshot(act, T, end, cfg, active_days=90):
     return f
 
 
-def product_candidate(r, m):
+def product_candidate(r, m, income_cut):
+    """One product per customer, first rule that fires.
+    Rules 1 to 3 are the concept paper's. Rules 4 and 5 are PROPOSED for staff review and are not validated
+    against outcomes. They come last, so they never take a customer from a paper rule.
+    income_cut = top-quarter monthly income among customers with income (computed in the pipeline run)."""
     h = r["held"]
-    # Foreign Currency Account is not confirmed on BancABC's product list, so it is not suggested for now
+    inc = float(r.get("estimated_monthly_income_usd") or 0)
+    # Paper rules
     if r["ev_cash"] >= m and not ({"Fixed Deposit", "Savings Account"} & h):
-        return "Fixed Deposit", "deposit cash regularly"
+        return "Fixed Deposit", "deposits cash regularly"
+    if r["ev_forex"] >= m and "Foreign Currency Account" not in h:
+        return "Foreign Currency Account", "buys foreign currency regularly"
     if r["ev_pos"] >= m and "Credit Card" not in h:
-        return "Credit Card", "spend steadily by card"
+        return "Credit Card", "spends steadily by card"
+    # Proposed rules (for staff review)
+    if r["ev_cash"] >= m and "Fixed Deposit" in h and "Savings Account" not in h:
+        return "Savings", "deposits cash regularly and holds a Fixed Deposit but no savings account"
+    if inc >= income_cut and "Current Account" in h and "Current (Gold)" not in h:
+        return "Current (Gold)", "top-quarter income with a current account, upgrade to Gold"
     return "", ""
 
 
@@ -130,9 +142,12 @@ def main():
     ap.add_argument("data", nargs="?")
     ap.add_argument("--settings", default=str(HERE / "settings.json"))
     ap.add_argument("--out", default=str(HERE / "output"))
+    ap.add_argument("--asof", default=None, help="rebuild the list for this date (YYYY-MM-DD) instead of the settings date")
     a = ap.parse_args()
     with open(a.settings) as fh:
         cfg = json.load(fh)
+    if a.asof:
+        cfg["asof"] = a.asof
     # Data file: command-line argument first, then the file next to this script, then the settings path
     if a.data:
         path = Path(a.data)
@@ -177,7 +192,7 @@ def main():
     train = pd.concat([snapshot(act, pd.Timestamp(t), end, cfg) for t in cfg["train_dates"]])
     train = train.dropna(subset=["y"])
     lr = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)).fit(train[BASE], train["y"])
-    t = snapshot(act, T, end, cfg, cfg.get("alert_max_days", 180)).join(cust)
+    t = snapshot(act, T, end, cfg, cfg.get("alert_max_days", cfg["quiet_days"])).join(cust)
 
     # Revenue is an ESTIMATE. Margin and fee come from settings.json (revenue block) and are not bank figures.
     rv = cfg.get("revenue", {})
@@ -223,8 +238,11 @@ def main():
     bc = recent.groupby(["Customer ID", "Type"]).size().unstack(fill_value=0)
     for col, name in (("FOREX_PURCHASE", "ev_forex"), ("CASH_DEPOSIT", "ev_cash"), ("POS_PURCHASE", "ev_pos")):
         t[name] = bc[col].reindex(t.index).fillna(0) if col in bc else 0
-    cand = t.apply(lambda r: product_candidate(r, cfg["product_min_events"]), axis=1)
+    _inc = t["estimated_monthly_income_usd"].astype(float)
+    income_cut = float(_inc[_inc > 0].quantile(0.75)) if (_inc > 0).any() else float("inf")
+    cand = t.apply(lambda r: product_candidate(r, cfg["product_min_events"], income_cut), axis=1)
     t["candidate"] = [x[0] for x in cand]; t["why_product"] = [x[1] for x in cand]
+    print("\nProduct candidates before gating (per rule):\n" + t["candidate"].value_counts().to_string())
     t["blocked_reason"] = t.apply(gate_reasons, axis=1)
     t["eligible"] = t["blocked_reason"] == ""
 
@@ -317,7 +335,7 @@ def main():
         "history_txns": t["n_total"].astype(int), "last_txn_date": t["last"].dt.date,
         "customer_status": t["customer_status"], "kyc_status": t["kyc_status"], "risk_rating": t["risk_rating"],
         "eligible": t["eligible"], "blocked_reason": t["blocked_reason"], "offer_status": t["offer_status"],
-        "product_suggestion": t["product_suggestion"].map(banc), "blocked_offer": t["blocked_offer"].map(banc),
+        "product_suggestion": t["product_suggestion"], "blocked_offer": t["blocked_offer"],
         "reason_1": t["reason_1"], "reason_2": t["reason_2"], "in_daily_list": t["in_daily_list"],
         "home_branch_id": t["home_branch_id"], "home_branch": t["home_branch"],
         "native_currency": t["native_currency"],
@@ -327,6 +345,9 @@ def main():
         "products": t["held"].apply(lambda h: " | ".join(sorted(banc(x) for x in h))),
         "alert": t["alert"], "churn_days": t["churn_days"], "churn_window": t["churn_window"],
         "went_quiet": t["y"].astype("Int64"),
+        "cash_deposits_window": t["ev_cash"].astype(int), "card_spends_window": t["ev_pos"].astype(int),
+        "forex_buys_window": t["ev_forex"].astype(int), "why_product": t["why_product"],
+        "estimated_monthly_income_usd": t["estimated_monthly_income_usd"].round(0),
     })
     q.to_csv(out / "queue.csv", index=False)
 

@@ -5,7 +5,280 @@ Run:  python server.py [--out output] [--port 8000]   then open http://127.0.0.1
 Binds to 127.0.0.1 only: nothing leaves this computer. Standard library only.
 """
 import argparse, csv, datetime, io, json, os, re, sqlite3, time, urllib.request
-import campaigns
+import hashlib
+from urllib.parse import unquote
+
+# ===== CAMPAIGNS (merged from campaigns.py) =====
+camp_STATUSES = ("draft", "awaiting_approval", "approved", "sent", "closed")
+camp_MOVES = {                       # step -> (must currently be, becomes)
+    "submit": ("draft", "awaiting_approval"),
+    "return": ("awaiting_approval", "draft"),
+    "approve": ("awaiting_approval", "approved"),
+    "send": ("approved", "sent"),
+    "close": ("sent", "closed"),
+}
+# Approved wording comes from Compliance. Until it arrives these are placeholders, marked DRAFT on purpose.
+camp_MESSAGES = {
+    "check_in": {"label": "Check-in", "text": "[DRAFT WORDING] We would like to check how your banking is going. Visit any BancABC branch or reply to us."},
+    "fees": {"label": "Fees review", "text": "[DRAFT WORDING] Let us review the fees on your account with you. Visit any BancABC branch or reply to us."},
+    "app": {"label": "App help", "text": "[DRAFT WORDING] Need help with the BancABC app? Visit any branch or reply to us and we will help."},
+}
+camp_THEME_MESSAGE = {"Fees": "fees", "App": "app", "Service": "check_in", "Branch distance": "check_in", "Remittances": "check_in"}
+camp_RETAINED = "Customer confirmed they are staying"
+camp_RM_OUTCOMES = ("Reached, agreed to stay", "Reached, not interested", "Not reached")
+camp_ACTION_SAVE = "Call personally, using the approved script"
+camp_MAX_CONTROL = 20                # the control group can never be more than 20% of a campaign
+
+
+class camp_CampaignError(Exception):
+    pass
+
+
+def camp_now():
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def camp_init(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS campaigns (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, audience_kind TEXT NOT NULL,
+        branch TEXT NOT NULL DEFAULT '', product TEXT NOT NULL DEFAULT '', message_key TEXT NOT NULL,
+        control_pct INTEGER NOT NULL, status TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL, approved_by TEXT, sent_at TEXT, seed TEXT NOT NULL DEFAULT '')""")
+    c.execute("""CREATE TABLE IF NOT EXISTS campaign_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, campaign_id INTEGER NOT NULL, at TEXT NOT NULL,
+        actor TEXT NOT NULL, from_status TEXT, to_status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '')""")
+    c.execute("""CREATE TABLE IF NOT EXISTS campaign_tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, campaign_id INTEGER NOT NULL, masked_id TEXT NOT NULL,
+        branch TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', outcome TEXT NOT NULL DEFAULT '',
+        done_by TEXT NOT NULL DEFAULT '', done_at TEXT NOT NULL DEFAULT '', UNIQUE (campaign_id, masked_id))""")
+    c.execute("""CREATE TABLE IF NOT EXISTS campaign_members (
+        campaign_id INTEGER NOT NULL, masked_id TEXT NOT NULL, grp TEXT NOT NULL,
+        PRIMARY KEY (campaign_id, masked_id))""")
+
+
+def camp_group_of(seed, mid, pct):
+    """Control or treatment. Fixed by the campaign's seed, so the same customer always lands in the same group."""
+    h = int(hashlib.sha256(f"{seed}|{mid}".encode()).hexdigest()[:8], 16) % 100
+    return "control" if h < pct else "treatment"
+
+
+def camp_log(c, cid, actor, frm, to, note, now):
+    c.execute("INSERT INTO campaign_log (campaign_id, at, actor, from_status, to_status, note) VALUES (?,?,?,?,?,?)",
+              (cid, now, actor, frm, to, note))
+
+
+def camp_create(c, actor, body, audience_kinds, products, branches, now=None):
+    """Save a new campaign as a draft. Every field is checked here, not trusted from the page."""
+    now = now or camp_now()
+    name = str(body.get("name") or "").strip()
+    kind = str(body.get("audience_kind") or "")
+    branch = str(body.get("branch") or "").strip()
+    product = str(body.get("product") or "").strip()
+    msg = str(body.get("message_key") or "")
+    try:
+        pct = int(body.get("control_pct", 10))
+    except (TypeError, ValueError):
+        raise camp_CampaignError("the control group must be a whole number")
+    if not 3 <= len(name) <= 80:
+        raise camp_CampaignError("name the campaign (3 to 80 characters)")
+    if kind not in audience_kinds:
+        raise camp_CampaignError("unknown audience")
+    if branch and branch not in branches:
+        raise camp_CampaignError("unknown branch")
+    if product and product not in products:
+        raise camp_CampaignError("only BancABC's real products can be offered")
+    if msg not in camp_MESSAGES:
+        raise camp_CampaignError("unknown message")
+    if not 0 <= pct <= camp_MAX_CONTROL:
+        raise camp_CampaignError(f"the control group must be between 0 and {camp_MAX_CONTROL} percent")
+    cur = c.execute("""INSERT INTO campaigns (name, audience_kind, branch, product, message_key, control_pct,
+                       status, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                    (name, kind, branch, product, msg, pct, "draft", actor, now, now))
+    cid = cur.lastrowid
+    c.execute("UPDATE campaigns SET seed=? WHERE id=?", (f"{cid}:{now}", cid))
+    camp_log(c, cid, actor, None, "draft", "created", now)
+    return cid
+
+
+def camp_freeze(c, cid, row, eligible):
+    """Fix the customer list when the campaign is sent: each customer is either treatment or control, for good."""
+    if c.execute("SELECT 1 FROM campaign_members WHERE campaign_id=? LIMIT 1", (cid,)).fetchone():
+        raise camp_CampaignError("this campaign already has a frozen list")
+    ids = list(dict.fromkeys(eligible))
+    if not ids:
+        raise camp_CampaignError("no customers match this audience right now")
+    for mid in ids:
+        c.execute("INSERT INTO campaign_members (campaign_id, masked_id, grp) VALUES (?,?,?)",
+                  (cid, mid, camp_group_of(row["seed"], mid, row["control_pct"])))
+
+
+def camp_transition(c, cid, actor, step, now=None, eligible=None):
+    """Move a campaign one step along: submit, return, approve, send, close. Each step is checked and logged."""
+    now = now or camp_now()
+    row = c.execute("SELECT * FROM campaigns WHERE id=?", (cid,)).fetchone()
+    if not row:
+        raise camp_CampaignError("campaign not found")
+    if step not in camp_MOVES:
+        raise camp_CampaignError("unknown step")
+    frm, to = camp_MOVES[step]
+    if row["status"] != frm:
+        raise camp_CampaignError(f"this campaign is {row['status'].replace('_', ' ')}, so it cannot {step} yet")
+    if step == "approve" and actor == row["created_by"]:
+        raise camp_CampaignError("the person who made the campaign cannot approve it")
+    if step == "send":
+        if eligible is None:
+            raise camp_CampaignError("no customer list supplied")
+        camp_freeze(c, cid, row, eligible)
+        c.execute("UPDATE campaigns SET sent_at=? WHERE id=?", (now, cid))
+    if step == "approve":
+        c.execute("UPDATE campaigns SET approved_by=? WHERE id=?", (actor, cid))
+    c.execute("UPDATE campaigns SET status=?, updated_at=? WHERE id=?", (to, now, cid))
+    camp_log(c, cid, actor, frm, to, "", now)
+    return to
+
+
+def camp_send_list(c, cid, by_id):
+    """CSV for the channel team: treatment customers only, masked IDs, the approved message. Never control customers."""
+    row = c.execute("SELECT * FROM campaigns WHERE id=?", (cid,)).fetchone()
+    if not row:
+        raise camp_CampaignError("campaign not found")
+    if row["status"] not in ("sent", "closed"):
+        raise camp_CampaignError("the list is available once the campaign has been sent")
+    msg = camp_MESSAGES[row["message_key"]]["text"]
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Campaign", "Customer", "Branch", "Product", "Message"])
+    for m in c.execute("SELECT masked_id FROM campaign_members WHERE campaign_id=? AND grp='treatment' ORDER BY masked_id",
+                       (cid,)):
+        r = by_id.get(m["masked_id"], {})
+        w.writerow([row["name"], m["masked_id"], r.get("home_branch", ""), row["product"], msg])
+    return buf.getvalue()
+
+
+def camp_results(c, cid):
+    """Treatment against control. 'Contacted' means any logged contact after sending, by an RM or by the channel.
+    Those contacts are not caused by the message alone, so the gap is an indication, not proof."""
+    row = c.execute("SELECT * FROM campaigns WHERE id=?", (cid,)).fetchone()
+    if not row:
+        raise camp_CampaignError("campaign not found")
+    out = {"status": row["status"], "sent_at": row["sent_at"], "groups": {}, "lift_pts": None,
+           "note": "Contacts include RM calls, so they are not caused by the message alone. Read the gap as a signal."}
+    if not row["sent_at"]:
+        return out
+    members = [dict(m) for m in c.execute("SELECT masked_id, grp FROM campaign_members WHERE campaign_id=?", (cid,))]
+    acts = [dict(a) for a in c.execute("SELECT masked_id, reason FROM actions WHERE created_at >= ?", (row["sent_at"],))]
+    for g in ("treatment", "control"):
+        ids = {m["masked_id"] for m in members if m["grp"] == g}
+        contacted = {a["masked_id"] for a in acts if a["masked_id"] in ids}
+        saved = {a["masked_id"] for a in acts if a["masked_id"] in ids and a.get("reason") == camp_RETAINED}
+        n = len(ids)
+        out["groups"][g] = {"customers": n, "contacted": len(contacted), "saved": len(saved),
+                            "contact_rate_pct": round(100 * len(contacted) / n) if n else None,
+                            "save_rate_pct": round(100 * len(saved) / n) if n else None}
+    t, k = out["groups"]["treatment"]["save_rate_pct"], out["groups"]["control"]["save_rate_pct"]
+    out["lift_pts"] = t - k if t is not None and k is not None else None
+    return out
+
+
+def camp_create_tasks(c, cid, by_id):
+    """After sending: one RM call task per treatment customer in Save now, in their own branch.
+    Keep warm customers go to the channel team, so they camp_create no RM task. Control customers never do."""
+    for m in c.execute("SELECT masked_id FROM campaign_members WHERE campaign_id=? AND grp='treatment'", (cid,)).fetchall():
+        r = by_id.get(m["masked_id"])
+        if not r or r.get("type") != "save":
+            continue
+        c.execute("INSERT OR IGNORE INTO campaign_tasks (campaign_id, masked_id, branch) VALUES (?,?,?)",
+                  (cid, m["masked_id"], r.get("home_branch", "")))
+
+
+def camp_rm_tasks(c, branch):
+    """The RM sees only tasks in their own branch, for campaigns that have been sent."""
+    rows = c.execute("""SELECT t.id, t.masked_id, t.status, t.outcome, c.name AS campaign, c.message_key
+                        FROM campaign_tasks t JOIN campaigns c ON c.id = t.campaign_id
+                        WHERE t.branch = ? AND c.status IN ('sent', 'closed')
+                        ORDER BY t.status, t.id""", (branch,)).fetchall()
+    return [{"id": r["id"], "masked_id": r["masked_id"], "status": r["status"], "outcome": r["outcome"],
+             "campaign": r["campaign"], "action": camp_ACTION_SAVE,
+             "script": camp_MESSAGES[r["message_key"]]["text"]} for r in rows]
+
+
+def camp_task_done(c, tid, branch, outcome, who, now=None):
+    """Record the RM's outcome. It is also written to the action log, so Results can count it."""
+    now = now or camp_now()
+    if outcome not in camp_RM_OUTCOMES:
+        raise camp_CampaignError("choose one of the outcomes")
+    row = c.execute("SELECT masked_id, branch, status FROM campaign_tasks WHERE id=?", (tid,)).fetchone()
+    if not row:
+        raise camp_CampaignError("task not found")
+    if row["branch"] != branch:
+        raise camp_CampaignError("this customer is in another branch")
+    if row["status"] != "open":
+        raise camp_CampaignError("this task is already done")
+    c.execute("UPDATE campaign_tasks SET status='done', outcome=?, done_by=?, done_at=? WHERE id=?",
+              (outcome, who, now, tid))
+    agreed = outcome == "Reached, agreed to stay"
+    c.execute("""INSERT INTO actions (masked_id, type, action, outcome, staff, created_at, reason, lost_reason, follow_up_date)
+                 VALUES (?,?,?,?,?,?,?,?,?)""",
+              (row["masked_id"], "save", "Campaign call", outcome, who, now,
+               camp_RETAINED if agreed else (outcome), None, None))
+# ===== END CAMPAIGNS =====
+
+# ===== PRODUCTS (merged from products.py) =====
+prod_PRODUCT_INFO = {
+    "Savings": {"what": "A place to keep money that earns interest.",
+                "rule": "Proposed rule, for staff review. Customers who deposit cash regularly and hold a Fixed Deposit but no savings account."},
+    "Current (Gold)": {"what": "A premium everyday account for higher earners.",
+                       "rule": "Proposed rule, for staff review. Top-quarter income customers who hold a current account but not Gold."},
+    "Fixed Deposit": {"what": "Money locked away for a set period to earn a higher rate.",
+                      "rule": "Customers who deposit cash regularly and hold no Fixed Deposit or savings account."},
+    "Student": {"what": "An account for students.",
+                "rule": "Not scored yet. Needs a student flag or date of birth, which the queue does not have."},
+    "Multi-Currency Visa": {"what": "A card for holding and spending several currencies.",
+                            "rule": "Customers who buy foreign currency regularly. This is the concept paper's forex rule, mapped to this card. The product team should confirm the mapping."},
+    "Visa Travel": {"what": "A card for spending abroad in foreign currency.",
+                    "rule": "Not one of the concept paper's product rules, so it is not scored."},
+    "Salary-Based Loan": {"what": "A loan repaid from a regular salary.",
+                          "rule": "Loans are for staff review only, per the concept paper. No automatic suggestion."},
+    "School Fees Loan": {"what": "A loan to pay school fees.",
+                         "rule": "Not scored yet. Needs school fee payment history, which the queue does not have."},
+    "City Hopper": {"what": "The product definition has not been confirmed yet.",
+                    "rule": "Not scored yet. Needs the product definition from the product team."},
+    "Receiving remittances": {"what": "Money sent home by family abroad.",
+                              "rule": "Not a product suggestion. Counted from RM feedback notes that mention remittances or family abroad."},
+}
+
+
+def prod_num(x):
+    """A number from the queue, or None when the column is missing (the pipeline has not been rerun yet)."""
+    if x in (None, ""):
+        return None
+    try:
+        return int(float(x))
+    except (TypeError, ValueError):
+        return None
+
+
+def prod_product_detail(name, rows, limit=20):
+    name = unquote(name)
+    info = prod_PRODUCT_INFO.get(name)
+    if info is None:
+        return None
+    hits = [r for r in rows if r.get("product_suggestion") == name and r.get("type") in ("save", "grow")]
+    hits.sort(key=lambda r: -(prod_num(r.get("value_score")) or 0))
+    sample = [{
+        "masked_id": r["masked_id"],
+        "branch": r.get("home_branch", ""),
+        "reason": r.get("why_product", ""),
+        "cash_deposits": prod_num(r.get("cash_deposits_window")),
+        "card_spends": prod_num(r.get("card_spends_window")),
+        "forex_buys": prod_num(r.get("forex_buys_window")),
+        "income_usd_pm": prod_num(r.get("estimated_monthly_income_usd")),
+        "value_score": prod_num(r.get("value_score")),
+    } for r in hits[:limit]]
+    return {"product": name, "what": info["what"], "rule": info["rule"], "count": len(hits), "sample": sample}
+# ===== END PRODUCTS =====
+
+
 import accounts
 import admin_ai
 import agent_tools
@@ -103,10 +376,39 @@ MODEL_INFO = {
 
 # ---- local records (schema is Postgres-compatible) ----
 DB = OUT / "churn404.db"
+from contextlib import contextmanager
+import threading
+
+
+_tls = threading.local()
+
+
+@contextmanager
 def db():
-    c = sqlite3.connect(DB)
+    """One database connection per request. A db() block opened inside another one (for example an audit
+    write inside a save) reuses the same connection, so the two never fight over the lock.
+    Commits on success, rolls back on error, always closes. Waits up to 15 seconds for a lock."""
+    outer = getattr(_tls, "conn", None)
+    if outer is not None:
+        yield outer
+        return
+    c = sqlite3.connect(DB, timeout=15)
     c.row_factory = sqlite3.Row
-    return c
+    _tls.conn = c
+    try:
+        yield c
+        c.commit()
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        _tls.conn = None
+        c.close()
+
+
+with sqlite3.connect(DB, timeout=15) as _w:
+    _w.execute("PRAGMA journal_mode=WAL")
+_w_closed = True
 with db() as c:
     c.execute("""CREATE TABLE IF NOT EXISTS actions (
         id INTEGER PRIMARY KEY AUTOINCREMENT, masked_id TEXT NOT NULL, type TEXT NOT NULL,
@@ -124,7 +426,7 @@ with db() as c:
 
 with db() as c:
     accounts.init(c)
-    campaigns.init(c)
+    camp_init(c)
     c.execute("""CREATE TABLE IF NOT EXISTS feedback (
         id INTEGER PRIMARY KEY AUTOINCREMENT, masked_id TEXT NOT NULL, created_at TEXT NOT NULL,
         staff TEXT NOT NULL, branch TEXT NOT NULL, competitor TEXT NOT NULL DEFAULT '',
@@ -174,7 +476,7 @@ def listing(t, limit):
 
 RM_ROLES = ("rm",)
 # An RM may only call these. Everything else under /api/ is bank-wide and answers them with 403.
-RM_OPEN = {"/api/rm/queue", "/api/rm/followups", "/api/rm/feedback", "/api/rm/numbers", "/api/rm/report", "/api/settings",
+RM_OPEN = {"/api/rm/queue", "/api/rm/followups", "/api/rm/campaign-tasks", "/api/rm/feedback", "/api/rm/numbers", "/api/rm/report", "/api/settings",
            "/api/rm/assistant/status",
            "/api/agent/status"}
 RM_BY_ID = ("/api/customer/", "/api/trace/")    # allowed only for a customer in the RM's own branch
@@ -456,8 +758,8 @@ def feedback_summary():
 REAL_PRODUCTS = ["Savings", "Current (Gold)", "Fixed Deposit", "Student", "Multi-Currency Visa", "Visa Travel",
                  "Salary-Based Loan", "School Fees Loan", "City Hopper", "Receiving remittances"]
 # The model's own product labels, translated to what BancABC really sells. Edit here if the bank's mapping differs.
-PRODUCT_MAP = {"Foreign Currency Account": "Multi-Currency Visa", "Credit Card": "Multi-Currency Visa",
-               "Fixed Deposit": "Fixed Deposit"}
+PRODUCT_MAP = {"Foreign Currency Account": "Multi-Currency Visa",
+               "Fixed Deposit Account": "Fixed Deposit"}
 # Products with no signal in the transaction data yet. "Receiving remittances" can only come from RM feedback.
 AUDIENCES = [
     ("save", "Save now", "Customers most likely to go quiet. For retention campaigns and to back up RM calls."),
@@ -489,7 +791,8 @@ def _alert(r):
 
 def mk_product(r):
     """The real BancABC product behind the model's suggestion, or '' if there is none."""
-    return PRODUCT_MAP.get((r.get("product_suggestion") or "").strip(), "")
+    x = (r.get("product_suggestion") or "").strip()
+    return PRODUCT_MAP.get(x, x if x in REAL_PRODUCTS else "")
 
 
 def mk_suppressed():
@@ -510,7 +813,7 @@ def mk_pick(kind, branch="", product=""):
         "silent60": lambda r: r["type"] in risky and _alert(r) == "60",
         "silent90": lambda r: r["type"] in risky and _alert(r) == "90",
         "valuable_at_risk": lambda r: r["type"] in risky and r["value_score"] >= hi,
-        "cross_sell": lambda r: (r["type"] == "grow" and r.get("offer_status") != "blocked" and bool(mk_product(r))
+        "cross_sell": lambda r: (r["type"] in ("save", "grow") and r.get("offer_status") != "blocked" and bool(mk_product(r))
                                  and (not product or mk_product(r) == product)),
     }
     rule = rules.get(kind)
@@ -611,10 +914,10 @@ def marketing_products():
     rows["Receiving remittances"]["source"] = "rm_feedback"
     unmapped = 0
     for r in Q:
-        if r["type"] != "grow" or r["masked_id"] in skip:
+        if r["type"] not in ("save", "grow") or r["masked_id"] in skip:
             continue
         raw = (r.get("product_suggestion") or r.get("blocked_offer") or "").strip()
-        p = PRODUCT_MAP.get(raw)
+        p = PRODUCT_MAP.get(raw, raw if raw in REAL_PRODUCTS else None)
         if not p:
             unmapped += 1 if raw else 0
             continue
@@ -937,7 +1240,7 @@ class H(BaseHTTPRequestHandler):
                         r["log"] = [dict(x) for x in c.execute(
                             "SELECT at, actor, from_status, to_status FROM campaign_log WHERE campaign_id=? ORDER BY id",
                             (r["id"],))]
-                return self.send(200, {"campaigns": rows, "messages": campaigns.MESSAGES})
+                return self.send(200, {"campaigns": rows, "messages": camp_MESSAGES})
             cm_ = re.fullmatch(r"/api/marketing/campaigns/(\d+)/(results|list\.csv)", p)
             if cm_:   # Marketing only: results (counts), or the send list (masked IDs, treatment group only)
                 me = self.require(("marketing",))
@@ -946,12 +1249,19 @@ class H(BaseHTTPRequestHandler):
                 try:
                     with db() as c:
                         if cm_.group(2) == "results":
-                            return self.send(200, campaigns.results(c, cid))
-                        data = campaigns.send_list(c, cid, BY_ID).encode()
-                except campaigns.CampaignError as e:
+                            return self.send(200, camp_results(c, cid))
+                        data = camp_send_list(c, cid, BY_ID).encode()
+                except camp_CampaignError as e:
                     return self.send(400, {"error": str(e)})
                 return self.send(200, data, "text/csv",
                                  headers=[("Content-Disposition", f'attachment; filename="campaign-{cid}-{TODAY()}.csv"')])
+            pd_ = re.fullmatch(r"/api/marketing/product/(.+)", p)
+            if pd_:   # Marketing only: what a product is, the rule, and the customers it suggests (masked IDs)
+                me = self.require(("marketing",))
+                if not me: return
+                d = prod_product_detail(pd_.group(1), Q)
+                if d is None: return self.send(404, {"error": "unknown product"})
+                return self.send(200, d)
             if p == "/api/marketing/audience":   # Marketing only: audience counts, or one audience as CSV (masked IDs only)
                 me = self.require(("marketing",))
                 if not me: return
@@ -976,6 +1286,12 @@ class H(BaseHTTPRequestHandler):
                 me = self.require(RM_ROLES)
                 if not me: return
                 return self.send(200, rm_ai.ollama_status(LOCAL_MODEL))
+            if p == "/api/rm/campaign-tasks":   # RM: approved campaign calls in the RM's own branch
+                me = self.require(RM_ROLES)
+                if not me: return
+                with db() as c:
+                    rows = camp_rm_tasks(c, me.get("branch", ""))
+                return self.send(200, {"rows": rows, "outcomes": list(camp_RM_OUTCOMES)})
             if p == "/api/rm/followups":
                 me = self.require(RM_ROLES)
                 if not me: return
@@ -1059,15 +1375,33 @@ class H(BaseHTTPRequestHandler):
                     self.log(me["username"], "logout")
                 return self.send(200, {"ok": True},
                                  headers=[("Set-Cookie", "c404_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0")])
-            if self.path.startswith("/api/marketing/campaigns"):   # Marketing only: create, then one step at a time
-                me = self.require(("marketing",))
+            m_ct = re.fullmatch(r"/api/rm/campaign-tasks/(\d+)/done", self.path)
+            if m_ct:   # RM: record the outcome of one approved campaign call, own branch only
+                me = self.require(RM_ROLES)
+                if not me: return
+                try:
+                    with db() as c:
+                        camp_task_done(c, int(m_ct.group(1)), me.get("branch", ""), body.get("outcome", ""),
+                                            me["username"])
+                except camp_CampaignError as e:
+                    return self.send(400, {"error": str(e)})
+                self.log(me["username"], "campaign task", "done", f"#{m_ct.group(1)}")
+                return self.send(200, {"ok": True})
+            if self.path.startswith("/api/marketing/campaigns"):   # Create (Marketing), then steps: approve (IT admin only)
+                me = self.require(("marketing", "it_admin"))
                 if not me: return
                 m = re.fullmatch(r"/api/marketing/campaigns(?:/(\d+)/(submit|return|approve|send|close))?", self.path)
                 if not m: return self.send(404, {"error": "not found"})
+                if m.group(2) == "approve" and me["role"] != "it_admin":
+                    return self.send(403, {"error": "Approval is done by the IT administrator"})
+                if m.group(2) not in (None, "approve") and me["role"] != "marketing":
+                    return self.send(403, {"error": "Only Marketing can do that step"})
+                if m.group(2) is None and me["role"] != "marketing":
+                    return self.send(403, {"error": "Only Marketing can create campaigns"})
                 try:
                     with db() as c:
                         if not m.group(1):
-                            cid = campaigns.create(c, me["username"], body,
+                            cid = camp_create(c, me["username"], body,
                                                    {k for k, _, _ in AUDIENCES}, set(REAL_PRODUCTS),
                                                    {r.get("home_branch") for r in Q if r.get("home_branch")})
                             self.log(me["username"], "campaign", "created", f"#{cid}")
@@ -1080,10 +1414,12 @@ class H(BaseHTTPRequestHandler):
                             if row:
                                 eligible = [r["masked_id"] for r in (mk_pick(row["audience_kind"], row["branch"],
                                                                              row["product"]) or [])]
-                        new = campaigns.transition(c, cid, me["username"], step, eligible=eligible)
+                        new = camp_transition(c, cid, me["username"], step, eligible=eligible)
+                        if step == "send":
+                            camp_create_tasks(c, cid, BY_ID)
                         self.log(me["username"], "campaign", step, f"#{cid} -> {new}")
                         return self.send(200, {"ok": True, "status": new})
-                except campaigns.CampaignError as e:
+                except camp_CampaignError as e:
                     return self.send(400, {"error": str(e)})
             if self.path.startswith("/api/admin/"):
                 me = self.require(ADMIN_ROLES)
