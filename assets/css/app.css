@@ -704,3 +704,11 @@ section.other::-webkit-scrollbar-thumb {
         inset -1px -1px #fff,
         inset 4px 4px .2rem #00000010;
 }
+
+/* Reports: print or save as PDF without the side bar and buttons */
+@media print {
+  #nav, .mk-btn, #logout, #theme { display: none !important; }
+  body, .content { overflow: visible !important; height: auto !important; }
+  #view { overflow: visible !important; height: auto !important; }
+  .mk-card { break-inside: avoid; box-shadow: none !important; }
+}

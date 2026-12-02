@@ -905,6 +905,47 @@ def marketing_overview():
             "estimate_note": "Revenue figures are estimates. Save rate = saved / (saved + lost) among closed cases."}
 
 
+def marketing_report():
+    """Counts only, no money. At-risk rate = (Save now + Keep warm) / customers watched, per segment, currency and branch.
+    This is the model's prediction for the as-of date, not recorded churn."""
+    def tab(key, empty):
+        d = {}
+        for r in Q:
+            x = d.setdefault(r.get(key) or empty, {"customers": 0, "save": 0, "warm": 0, "s30": 0, "s60": 0, "s90": 0})
+            x["customers"] += 1
+            if r["type"] in ("save", "warm"):
+                x[r["type"]] += 1
+                a = _alert(r)
+                if a in ("30", "60", "90"):
+                    x["s" + a] += 1
+        out = [{"name": k, **v, "at_risk": v["save"] + v["warm"],
+                "at_risk_pct": round(100 * (v["save"] + v["warm"]) / v["customers"], 1) if v["customers"] else None}
+               for k, v in d.items()]
+        return sorted(out, key=lambda x: -x["customers"])
+    types = {t: len(BY_TYPE[t]) for t in TYPES}
+    risk = types["save"] + types["warm"]
+    return {"asof": META.get("asof"), "label": META.get("label"), "customers": len(Q), "by_type": types,
+            "at_risk": risk, "at_risk_pct": round(100 * risk / len(Q), 1) if Q else None,
+            "alerts": {a: sum(1 for r in Q if _alert(r) == a and r["type"] in ("save", "warm")) for a in ("30", "60", "90")},
+            "segments": tab("segment", "Unknown"), "currencies": tab("native_currency", "Unknown"),
+            "branches": tab("home_branch", "Unassigned"),
+            "note": "Counts only. At-risk means Save now or Keep warm: the model's prediction as of the date shown, not recorded churn."}
+
+
+def marketing_report_csv():
+    rep = marketing_report()
+    buf = io.StringIO(); w = csv.writer(buf)
+    w.writerow(["Churn404 summary report"]); w.writerow(["As of", rep["asof"] or ""]); w.writerow(["Made on", TODAY()])
+    w.writerow(["Customers watched", rep["customers"]]); w.writerow(["At risk (Save now + Keep warm)", rep["at_risk"]])
+    w.writerow(["Silent 30 / 60 / 90 days (at risk)", " / ".join(str(rep["alerts"][a]) for a in ("30", "60", "90"))])
+    w.writerow([rep["note"]]); w.writerow([])
+    w.writerow(["Group", "Name", "Customers", "Save now", "Keep warm", "At risk", "At-risk %", "Silent 30", "Silent 60", "Silent 90"])
+    for g, k in (("Segment", "segments"), ("Currency", "currencies"), ("Branch", "branches")):
+        for x in rep[k]:
+            w.writerow([g, x["name"], x["customers"], x["save"], x["warm"], x["at_risk"], x["at_risk_pct"], x["s30"], x["s60"], x["s90"]])
+    return buf.getvalue()
+
+
 def marketing_products():
     """Cross-sell, using only real BancABC products. Counts of eligible and blocked customers per product."""
     skip = mk_suppressed()
@@ -1231,6 +1272,13 @@ class H(BaseHTTPRequestHandler):
                 me = self.require(("marketing",))
                 if not me: return
                 return self.send(200, {**marketing_overview(), "products": marketing_products()})
+            if p in ("/api/marketing/report", "/api/marketing/report.csv"):   # Marketing only: counts by segment, currency, branch
+                me = self.require(("marketing",))
+                if not me: return
+                if p.endswith(".csv"):
+                    return self.send(200, marketing_report_csv().encode("utf-8-sig"), "text/csv",
+                                     headers=[("Content-Disposition", f'attachment; filename="churn404-summary-{TODAY()}.csv"')])
+                return self.send(200, marketing_report())
             if p == "/api/marketing/campaigns":   # Marketing only: campaigns, their steps and the approved messages
                 me = self.require(("marketing",))
                 if not me: return

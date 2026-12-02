@@ -45,6 +45,10 @@ const VIEWS = {
     "Products",
     "Cross-sell opportunities across BancABC's real products.",
   ],
+  reports: [
+    "Reports",
+    "At-risk rates by segment, currency and branch. Download a summary or print it. Counts only.",
+  ],
   voice: [
     "Customer voice",
     "What customers told relationship managers about who they compare us with, and who advises them.",
@@ -317,6 +321,47 @@ function vVoice(f) {
 }
 
 /* ---- Leaving: why customers left, from RM feedback ---- */
+function vReports(R) {
+  const table = (title, icon, rows) =>
+    card({
+      icon,
+      title,
+      wide: true,
+      body: rows.length
+        ? `<table class="mk-table"><tr><th>${esc(title.replace("By ", ""))}</th><th class="n">Customers</th><th class="n">Save now</th><th class="n">Keep warm</th><th class="n">At risk</th><th class="n">At-risk %</th><th class="n">Silent 30</th><th class="n">60</th><th class="n">90</th></tr>${rows
+            .map(
+              (x) =>
+                `<tr><td>${esc(x.name)}</td><td class="n">${n0(x.customers)}</td><td class="n">${n0(x.save)}</td><td class="n">${n0(x.warm)}</td><td class="n">${n0(x.at_risk)}</td><td class="n"><b>${x.at_risk_pct == null ? "–" : x.at_risk_pct + "%"}</b></td><td class="n">${n0(x.s30)}</td><td class="n">${n0(x.s60)}</td><td class="n">${n0(x.s90)}</td></tr>`,
+            )
+            .join("")}</table>`
+        : `<p class="mk-muted">No data yet.</p>`,
+    });
+  const bars = (rows) =>
+    hbars(rows.map((x) => ({ k: x.name, v: x.at_risk_pct || 0, label: pct(x.at_risk_pct) })), 8);
+  return `<div class="mk-grid">
+    ${card({ icon: "ri-group-line", title: "Customers watched", big: n0(R.customers), sub: `As of ${esc(R.label || R.asof || "")}` })}
+    ${card({ icon: "ri-alarm-warning-line", title: "At risk", big: pct(R.at_risk_pct), sub: `${n0(R.at_risk)} customers: Save now plus Keep warm`, hot: true })}
+    ${card({
+      icon: "ri-time-line",
+      title: "Silent alerts, at risk",
+      body: `<div class="mk-chips">${["30", "60", "90"].map((d) => `<span class="mk-chip">${d} days<b>${n0(R.alerts[d])}</b></span>`).join("")}</div>`,
+    })}
+    ${card({ icon: "ri-pie-chart-line", title: "At-risk % by segment", body: bars(R.segments) })}
+    ${card({ icon: "ri-exchange-line", title: "At-risk % by currency", body: bars(R.currencies) })}
+    ${table("By segment", "ri-user-star-line", R.segments)}
+    ${table("By currency", "ri-exchange-dollar-line", R.currencies)}
+    ${table("By branch", "ri-map-pin-line", R.branches)}
+    ${card({
+      icon: "ri-file-download-line",
+      title: "Take this with you",
+      wide: true,
+      sub: "Made fresh each time from the latest scores. Masked IDs are not included, only counts.",
+      action: `<a class="mk-btn" href="/api/marketing/report.csv" download><i class="ri-download-2-line"></i>Download summary (CSV)</a> <button class="mk-btn ghost" type="button" data-print="1"><i class="ri-printer-line"></i>Print or save as PDF</button>`,
+    })}
+  </div>
+  ${note(esc(R.note))}`;
+}
+
 function vLeaving() {
   const L = OV.leaving;
   const reasons = Object.entries(L.reasons).map(([k, v]) => ({ k, v }));
@@ -375,7 +420,9 @@ async function render() {
         ? vOverview()
         : view === "audiences"
           ? await vAudiences()
-          : view === "products"
+          : view === "reports"
+            ? vReports(await api("/api/marketing/report"))
+            : view === "products"
             ? vProducts()
             : view === "campaigns"
               ? await vCampaigns()
@@ -403,6 +450,7 @@ $("#kpis").addEventListener("click", (e) => {
 $("#view").addEventListener("click", (e) => {
   const g = e.target.closest("[data-go]");
   if (g) setView(g.dataset.go);
+  if (e.target.closest("[data-print]")) window.print();
 });
 $("#view").addEventListener("change", (e) => {
   if (e.target.id === "audBranch") {
