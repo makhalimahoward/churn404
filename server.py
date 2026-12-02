@@ -5,6 +5,7 @@ Run:  python server.py [--out output] [--port 8000]   then open http://127.0.0.1
 Binds to 127.0.0.1 only: nothing leaves this computer. Standard library only.
 """
 import argparse, csv, datetime, io, json, os, re, sqlite3, time, urllib.request
+import campaigns
 import accounts
 import admin_ai
 import agent_tools
@@ -110,6 +111,11 @@ with db() as c:
     c.execute("""CREATE TABLE IF NOT EXISTS actions (
         id INTEGER PRIMARY KEY AUTOINCREMENT, masked_id TEXT NOT NULL, type TEXT NOT NULL,
         action TEXT NOT NULL, outcome TEXT NOT NULL, staff TEXT NOT NULL, created_at TEXT NOT NULL)""")
+    for col in ("reason TEXT", "lost_reason TEXT", "follow_up_date TEXT"):
+        try:
+            c.execute(f"ALTER TABLE actions ADD COLUMN {col}")
+        except sqlite3.OperationalError:
+            pass   # column already there
     c.execute("""CREATE TABLE IF NOT EXISTS assignments (
         masked_id TEXT PRIMARY KEY, assignee TEXT NOT NULL, updated_at TEXT NOT NULL)""")
     c.execute("""CREATE TABLE IF NOT EXISTS cases (
@@ -118,6 +124,7 @@ with db() as c:
 
 with db() as c:
     accounts.init(c)
+    campaigns.init(c)
     c.execute("""CREATE TABLE IF NOT EXISTS feedback (
         id INTEGER PRIMARY KEY AUTOINCREMENT, masked_id TEXT NOT NULL, created_at TEXT NOT NULL,
         staff TEXT NOT NULL, branch TEXT NOT NULL, competitor TEXT NOT NULL DEFAULT '',
@@ -365,6 +372,7 @@ def save_action(r, body, staff=STAFF):
     reason = str(body.get("reason") or "").strip()[:80]
     note = str(body.get("note") or "").strip()[:200]
     fdate = str(body.get("follow_up_date") or "").strip()
+    lost = ""
 
     if status not in ACTION_LABEL:
         return 400, {"error": "unknown status"}
@@ -403,8 +411,10 @@ def save_action(r, body, staff=STAFF):
                          updated_at=excluded.updated_at, staff=excluded.staff""",
                       (r["masked_id"], status, reason, note, fdate or None, now, staff))
         outcome = (reason + (f": {note}" if note else "")) or "Reopened"
-        c.execute("INSERT INTO actions (masked_id,type,action,outcome,staff,created_at) VALUES (?,?,?,?,?,?)",
-                  (r["masked_id"], r["type"], ACTION_LABEL[status], outcome, staff, now))
+        c.execute("""INSERT INTO actions (masked_id,type,action,outcome,staff,created_at,reason,lost_reason,follow_up_date)
+                     VALUES (?,?,?,?,?,?,?,?,?)""",
+                  (r["masked_id"], r["type"], ACTION_LABEL[status], outcome, staff, now,
+                   reason or None, lost or None, fdate or None))
     return 200, {"ok": True, "status": status}
 
 def feedback_summary():
@@ -418,6 +428,15 @@ def feedback_summary():
                 if k:
                     out[k] = out.get(k, 0) + 1
         return dict(sorted(out.items(), key=lambda kv: -kv[1]))
+    def cross(a, b):   # e.g. influencer -> {competitor: count}
+        out = {}
+        for r in rows:
+            for k in b(r):
+                if r[a] and k:
+                    out.setdefault(r[a], {})
+                    out[r[a]][k] = out[r[a]].get(k, 0) + 1
+        return out
+    tags_of = lambda r: r["tags"].split(",")
     seg = lambda r: [BY_ID[r["masked_id"]].get("segment")] if r["masked_id"] in BY_ID else []
     cur = lambda r: [BY_ID[r["masked_id"]].get("native_currency")] if r["masked_id"] in BY_ID else []
     return {"total": len(rows),
@@ -425,8 +444,197 @@ def feedback_summary():
             "by_influencer": tally(lambda r: [r["influencer"]]),
             "by_tag": tally(lambda r: r["tags"].split(",")),
             "by_segment": tally(seg), "by_currency": tally(cur),
+            "inf_x_comp": cross("influencer", lambda r: [r["competitor"]]),
+            "inf_x_tag": cross("influencer", tags_of),
+            "comp_x_tag": cross("competitor", tags_of),
             "demo_rows": sum(1 for r in rows if r.get("staff") == "DEMO"),
             "note": "Age bands need date of birth, which is not in the queue yet."}
+
+
+# ---- Marketing HoD: bank-wide, counts only. Audience files carry masked IDs, never names. ----
+# The real BancABC products. Nothing outside this list is ever shown to Marketing.
+REAL_PRODUCTS = ["Savings", "Current (Gold)", "Fixed Deposit", "Student", "Multi-Currency Visa", "Visa Travel",
+                 "Salary-Based Loan", "School Fees Loan", "City Hopper", "Receiving remittances"]
+# The model's own product labels, translated to what BancABC really sells. Edit here if the bank's mapping differs.
+PRODUCT_MAP = {"Foreign Currency Account": "Multi-Currency Visa", "Credit Card": "Multi-Currency Visa",
+               "Fixed Deposit": "Fixed Deposit"}
+# Products with no signal in the transaction data yet. "Receiving remittances" can only come from RM feedback.
+AUDIENCES = [
+    ("save", "Save now", "Customers most likely to go quiet. For retention campaigns and to back up RM calls."),
+    ("warm", "Keep warm", "Customers starting to drift. A light, approved message to restart contact."),
+    ("silent30", "Silent 30 days", "Reached the 30-day silent alert, not yet 60."),
+    ("silent60", "Silent 60 days", "Reached the 60-day silent alert, not yet 90."),
+    ("silent90", "Silent 90 days", "Reached the 90-day silent alert. Closest to lost."),
+    ("valuable_at_risk", "High-value, at risk", "Save now and Keep warm customers in the top quarter by value score."),
+    ("cross_sell", "Cross-sell, ready", "Stable customers with an eligible product. Blocked offers are left out."),
+]
+AUD_COLS = [("Customer", "masked_id"), ("Branch", "home_branch"), ("Segment", "segment"), ("Call type", "type"),
+            ("Risk band", "risk_band"), ("Days silent", "days_quiet"), ("Silent alert (days)", "alert"),
+            ("Likely to leave", "churn_window"), ("Currency", "native_currency"),
+            ("Revenue a month USD (est.)", "revenue_pm_usd"),
+            ("Revenue at risk in a year USD (est.)", "est_annual_revenue_usd"), ("Suggested product", "product")]
+TYPE_LABEL = {"save": "Save now", "warm": "Keep warm", "grow": "Grow", "leave": "Leave alone"}
+
+
+def _f(v):
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _alert(r):
+    return (r.get("alert") or "").split(".")[0]
+
+
+def mk_product(r):
+    """The real BancABC product behind the model's suggestion, or '' if there is none."""
+    return PRODUCT_MAP.get((r.get("product_suggestion") or "").strip(), "")
+
+
+def mk_suppressed():
+    """Never put these in a campaign: customers who asked to leave, and anyone with a complaint on file."""
+    return {m for m, k in cases_map().items()
+            if (k["status"] == "resolved" and k["reason"] == LEFT_REASON) or k["reason"] == COMPLAINT_REASON}
+
+
+def mk_pick(kind, branch="", product=""):
+    """The customers in one audience, or None for an unknown audience."""
+    vals = sorted(r["value_score"] for r in Q)
+    hi = vals[int(len(vals) * 0.75)] if vals else 0
+    risky = ("save", "warm")
+    rules = {
+        "save": lambda r: r["type"] == "save",
+        "warm": lambda r: r["type"] == "warm",
+        "silent30": lambda r: r["type"] in risky and _alert(r) == "30",
+        "silent60": lambda r: r["type"] in risky and _alert(r) == "60",
+        "silent90": lambda r: r["type"] in risky and _alert(r) == "90",
+        "valuable_at_risk": lambda r: r["type"] in risky and r["value_score"] >= hi,
+        "cross_sell": lambda r: (r["type"] == "grow" and r.get("offer_status") != "blocked" and bool(mk_product(r))
+                                 and (not product or mk_product(r) == product)),
+    }
+    rule = rules.get(kind)
+    if not rule:
+        return None
+    skip = mk_suppressed()
+    return [r for r in Q if rule(r) and r["masked_id"] not in skip and (not branch or r.get("home_branch") == branch)]
+
+
+def mk_audience_list(branch=""):
+    out = []
+    for key, label, desc in AUDIENCES:
+        rows = mk_pick(key, branch)
+        out.append({"key": key, "label": label, "desc": desc, "customers": len(rows),
+                    "revenue_usd_12m_est": round(sum(_f(r.get("est_annual_revenue_usd")) for r in rows))})
+    return {"audiences": out, "suppressed": len(mk_suppressed()),
+            "branches": sorted({r.get("home_branch") for r in Q if r.get("home_branch")}),
+            "note": "Masked IDs only. Customers who asked to leave or raised a complaint are left out. Revenue figures are estimates."}
+
+
+def mk_csv(rows):
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow([h for h, _ in AUD_COLS])
+    for r in rows:
+        d = dict(r, type=TYPE_LABEL.get(r["type"], r["type"]), alert=_alert(r), product=mk_product(r))
+        w.writerow([d.get(k, "") if d.get(k) is not None else "" for _, k in AUD_COLS])
+    return buf.getvalue()
+
+
+def marketing_overview():
+    """Every branch at once: where risk and revenue sit, how outcomes are going, what is working, who is leaving."""
+    cm = cases_map()
+    br, sg, band, types = {}, {}, {}, {}
+    base = lambda: {"customers": 0, "save": 0, "warm": 0, "grow": 0, "leave": 0, "at_risk_rev": 0.0, "saved": 0, "lost": 0}
+    for r in Q:
+        b = r.get("home_branch") or "Unassigned"
+        s = r.get("segment") or "Unknown"
+        types[r["type"]] = types.get(r["type"], 0) + 1
+        band[r.get("risk_band") or "Unknown"] = band.get(r.get("risk_band") or "Unknown", 0) + 1
+        for d, k in ((br, b), (sg, s)):
+            x = d.setdefault(k, base())
+            x["customers"] += 1
+            x[r["type"]] += 1
+            if r["type"] in ("save", "warm"):
+                x["at_risk_rev"] += _f(r.get("est_annual_revenue_usd"))
+    o = {"saved": 0, "lost": 0, "fixed": 0, "no_response": 0, "follow_ups_open": 0, "follow_ups_due": 0,
+         "complaints": 0, "revenue_kept_usd_est": 0.0, "revenue_lost_usd_est": 0.0}
+    reasons, lost_by_branch = {}, {}
+    for mid, k in cm.items():
+        r = BY_ID.get(mid)
+        if not r:
+            continue
+        b, s, rev = r.get("home_branch") or "Unassigned", r.get("segment") or "Unknown", _f(r.get("est_annual_revenue_usd"))
+        if k["reason"] == COMPLAINT_REASON:
+            o["complaints"] += 1
+        if k["status"] in ("follow_up", "waiting"):
+            o["follow_ups_open"] += 1
+            o["follow_ups_due"] += 1 if is_due(k) else 0
+        elif k["status"] == "resolved":
+            if k["reason"] == "Customer confirmed they are staying":
+                o["saved"] += 1; o["revenue_kept_usd_est"] += rev; br[b]["saved"] += 1; sg[s]["saved"] += 1
+            elif k["reason"] == LEFT_REASON:
+                o["lost"] += 1; o["revenue_lost_usd_est"] += rev; br[b]["lost"] += 1; sg[s]["lost"] += 1
+                w = lost_reason_of(k)
+                reasons[w] = reasons.get(w, 0) + 1
+                lost_by_branch.setdefault(b, {})
+                lost_by_branch[b][w] = lost_by_branch[b].get(w, 0) + 1
+            elif k["reason"] == "Problem fixed":
+                o["fixed"] += 1
+            elif k["reason"] == "No response after 3 attempts":
+                o["no_response"] += 1
+    closed = o["saved"] + o["lost"]
+    o["save_rate_pct"] = round(100 * o["saved"] / closed) if closed else None
+    o["revenue_kept_usd_est"] = round(o["revenue_kept_usd_est"])
+    o["revenue_lost_usd_est"] = round(o["revenue_lost_usd_est"])
+    rate = lambda x: round(100 * x["saved"] / (x["saved"] + x["lost"])) if x["saved"] + x["lost"] else None
+    def rows(d, label):
+        out = [{label: k, **v, "at_risk_rev": round(v["at_risk_rev"]), "save_rate_pct": rate(v)} for k, v in d.items()]
+        return sorted(out, key=lambda x: -x["at_risk_rev"])
+    at_risk_rev = sum(v["at_risk_rev"] for v in br.values())
+    return {"asof": META.get("asof"), "label": META.get("label"), "customers": len(Q), "by_type": types,
+            "at_risk": types.get("save", 0) + types.get("warm", 0), "revenue_at_risk_usd_12m": round(at_risk_rev),
+            "by_band": band,
+            "alerts": {a: sum(1 for r in Q if _alert(r) == a and r["type"] in ("save", "warm")) for a in ("30", "60", "90")},
+            "branches": rows(br, "branch"), "segments": rows(sg, "segment"), "outcomes": o,
+            "leaving": {"total": o["lost"], "revenue_lost_usd_est": o["revenue_lost_usd_est"], "reasons": dict(sorted(reasons.items(), key=lambda kv: -kv[1])),
+                        "by_branch": lost_by_branch, "reason_order": LOST_REASONS + ["Not recorded"]},
+            "estimate_note": "Revenue figures are estimates. Save rate = saved / (saved + lost) among closed cases."}
+
+
+def marketing_products():
+    """Cross-sell, using only real BancABC products. Counts of eligible and blocked customers per product."""
+    skip = mk_suppressed()
+    rows = {p: {"product": p, "customers": 0, "blocked": 0, "value_sum": 0, "source": "none"} for p in REAL_PRODUCTS}
+    for p in set(PRODUCT_MAP.values()):
+        rows[p]["source"] = "transactions"
+    rows["Receiving remittances"]["source"] = "rm_feedback"
+    unmapped = 0
+    for r in Q:
+        if r["type"] != "grow" or r["masked_id"] in skip:
+            continue
+        raw = (r.get("product_suggestion") or r.get("blocked_offer") or "").strip()
+        p = PRODUCT_MAP.get(raw)
+        if not p:
+            unmapped += 1 if raw else 0
+            continue
+        if r.get("offer_status") == "blocked":
+            rows[p]["blocked"] += 1
+        else:
+            rows[p]["customers"] += 1
+            rows[p]["value_sum"] += r["value_score"]
+    with db() as c:
+        fb = [dict(x) for x in c.execute("SELECT influencer, tags FROM feedback")]
+    remit = sum(1 for x in fb if "Remittances" in (x["tags"] or "").split(",") or x["influencer"] == "Family abroad")
+    out = []
+    for p in REAL_PRODUCTS:
+        x = rows[p]
+        x["avg_value"] = round(x.pop("value_sum") / x["customers"]) if x["customers"] else None
+        if p == "Receiving remittances":
+            x["feedback_entries"] = remit
+        out.append(x)
+    return {"products": out, "unmapped_suggestions": unmapped, "feedback_entries": len(fb),
+            "note": "The transaction data cannot see who receives remittances. Only RM feedback can."}
 
 
 def build_eod_html():
@@ -716,6 +924,52 @@ class H(BaseHTTPRequestHandler):
                 me = self.require(("marketing",))
                 if not me: return
                 return self.send(200, feedback_summary())
+            if p == "/api/marketing/overview":   # Marketing only: every branch, counts only
+                me = self.require(("marketing",))
+                if not me: return
+                return self.send(200, {**marketing_overview(), "products": marketing_products()})
+            if p == "/api/marketing/campaigns":   # Marketing only: campaigns, their steps and the approved messages
+                me = self.require(("marketing",))
+                if not me: return
+                with db() as c:
+                    rows = [dict(r) for r in c.execute("SELECT * FROM campaigns ORDER BY id DESC")]
+                    for r in rows:
+                        r["log"] = [dict(x) for x in c.execute(
+                            "SELECT at, actor, from_status, to_status FROM campaign_log WHERE campaign_id=? ORDER BY id",
+                            (r["id"],))]
+                return self.send(200, {"campaigns": rows, "messages": campaigns.MESSAGES})
+            cm_ = re.fullmatch(r"/api/marketing/campaigns/(\d+)/(results|list\.csv)", p)
+            if cm_:   # Marketing only: results (counts), or the send list (masked IDs, treatment group only)
+                me = self.require(("marketing",))
+                if not me: return
+                cid = int(cm_.group(1))
+                try:
+                    with db() as c:
+                        if cm_.group(2) == "results":
+                            return self.send(200, campaigns.results(c, cid))
+                        data = campaigns.send_list(c, cid, BY_ID).encode()
+                except campaigns.CampaignError as e:
+                    return self.send(400, {"error": str(e)})
+                return self.send(200, data, "text/csv",
+                                 headers=[("Content-Disposition", f'attachment; filename="campaign-{cid}-{TODAY()}.csv"')])
+            if p == "/api/marketing/audience":   # Marketing only: audience counts, or one audience as CSV (masked IDs only)
+                me = self.require(("marketing",))
+                if not me: return
+                f = lambda k: qs.get(k, [""])[0].strip()[:60]
+                kind, branch, product = f("kind"), f("branch"), f("product")
+                if not kind:
+                    return self.send(200, mk_audience_list(branch))
+                if product and product not in REAL_PRODUCTS:
+                    return self.send(400, {"error": "unknown product"})
+                rows = mk_pick(kind, branch, product)
+                if rows is None:
+                    return self.send(400, {"error": "unknown audience"})
+                if f("format") != "csv":
+                    return self.send(200, {"customers": len(rows)})
+                self.log(me["username"], "report_export", kind, f"Marketing audience {kind}{' / ' + product if product else ''}, {len(rows)} rows")
+                tag = re.sub(r"[^a-z0-9]+", "-", (kind + "-" + (product or "") + "-" + (branch or "all")).lower()).strip("-")
+                return self.send(200, mk_csv(rows).encode(), "text/csv",
+                                 headers=[("Content-Disposition", f'attachment; filename="churn404-{tag}-{TODAY()}.csv"')])
             if p == "/api/report/eod": return self.send(200, build_eod_html(), "text/html")
             if p == "/api/queue": return self.send(200, api_queue(qs))
             if p == "/api/rm/assistant/status":   # is the local model running, and is it installed?
@@ -805,6 +1059,32 @@ class H(BaseHTTPRequestHandler):
                     self.log(me["username"], "logout")
                 return self.send(200, {"ok": True},
                                  headers=[("Set-Cookie", "c404_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0")])
+            if self.path.startswith("/api/marketing/campaigns"):   # Marketing only: create, then one step at a time
+                me = self.require(("marketing",))
+                if not me: return
+                m = re.fullmatch(r"/api/marketing/campaigns(?:/(\d+)/(submit|return|approve|send|close))?", self.path)
+                if not m: return self.send(404, {"error": "not found"})
+                try:
+                    with db() as c:
+                        if not m.group(1):
+                            cid = campaigns.create(c, me["username"], body,
+                                                   {k for k, _, _ in AUDIENCES}, set(REAL_PRODUCTS),
+                                                   {r.get("home_branch") for r in Q if r.get("home_branch")})
+                            self.log(me["username"], "campaign", "created", f"#{cid}")
+                            return self.send(200, {"ok": True, "id": cid})
+                        cid, step = int(m.group(1)), m.group(2)
+                        eligible = None
+                        if step == "send":   # the customers who match the audience at the moment of sending
+                            row = c.execute("SELECT audience_kind, branch, product FROM campaigns WHERE id=?",
+                                            (cid,)).fetchone()
+                            if row:
+                                eligible = [r["masked_id"] for r in (mk_pick(row["audience_kind"], row["branch"],
+                                                                             row["product"]) or [])]
+                        new = campaigns.transition(c, cid, me["username"], step, eligible=eligible)
+                        self.log(me["username"], "campaign", step, f"#{cid} -> {new}")
+                        return self.send(200, {"ok": True, "status": new})
+                except campaigns.CampaignError as e:
+                    return self.send(400, {"error": str(e)})
             if self.path.startswith("/api/admin/"):
                 me = self.require(ADMIN_ROLES)
                 if not me: return

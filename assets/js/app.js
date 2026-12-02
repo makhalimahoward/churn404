@@ -1,0 +1,819 @@
+/* Churn404 · Marketing HoD page (app.html). Bank-wide counts only. No customer names, no calls. */
+const $ = (s) => document.querySelector(s);
+const n0 = (x) => Number(x || 0).toLocaleString("en-GB");
+const usd = (x) => "US$" + n0(Math.round(x || 0));
+const esc = (s) =>
+  String(s ?? "").replace(
+    /[&<>"]/g,
+    (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[m],
+  );
+const api = (u, o) =>
+  fetch(u, o).then((r) => {
+    if (r.status === 401) location.replace("/");
+    if (!r.ok) throw new Error(u);
+    return r.json();
+  });
+const OFFLINE = `<div class="empty"><i class="ri-wifi-off-line"></i><p style="margin-top:8px">Cannot reach the Churn404 server. Start it with <b>python server.py</b> and reload this page.</p></div>`;
+
+/* signed-in person; the server refuses this page without a Marketing session */
+fetch("/api/auth/me")
+  .then((r) => r.json())
+  .then(({ user }) => {
+    if (!user) return location.replace("/");
+    $("#staffName").textContent = user.name.split(" ")[0];
+    $("#staff").title = `${user.name} · ${user.role_label}`;
+  });
+$("#logout").addEventListener("click", async () => {
+  await fetch("/api/auth/logout", { method: "POST" });
+  location.replace("/");
+});
+
+const VIEWS = {
+  overview: [
+    "Overview",
+    "Where risk and revenue sit, how outcomes are going, and what is working.",
+  ],
+  audiences: [
+    "Audiences",
+    "Download a campaign list. Masked IDs only, no names.",
+  ],
+  campaigns: [
+    "Campaigns",
+    "Draft, approve and send campaigns. Each one holds back a control group, so results show what the message changed.",
+  ],
+  products: [
+    "Products",
+    "Cross-sell opportunities across BancABC's real products.",
+  ],
+  voice: [
+    "Customer voice",
+    "What customers told relationship managers about who they compare us with, and who advises them.",
+  ],
+  leaving: [
+    "Leaving",
+    "Why customers left, as recorded by relationship managers.",
+  ],
+};
+let view = "overview",
+  OV = null,
+  AUD = null,
+  AUD_BRANCH = "";
+const pct = (x) => (x == null ? "–" : x + "%");
+/* Revenue stays hidden until check_revenue.py passes on the real queue. Flip to true only after that. */
+const SHOW_REVENUE = false;
+const REV = (x) => (SHOW_REVENUE ? usd(x) : "not yet verified");
+const enc = encodeURIComponent;
+
+/* ---- building blocks: small cards, one number each, one action ---- */
+const note = (t) =>
+  `<p class="mk-note"><i class="ri-information-line"></i> ${t}</p>`;
+const hbars = (rows, top = 6) => {
+  const list = rows.slice(0, top);
+  if (!list.length) return `<p class="mk-muted">No data yet.</p>`;
+  const mx = Math.max(1, ...list.map((r) => r.v));
+  return list
+    .map(
+      (r) =>
+        `<div class="hb"><span class="hb-k" title="${esc(r.k)}">${esc(r.k)}</span><div class="hb-t"><i style="width:${(r.v / mx) * 100}%"></i></div><b>${r.label ?? n0(r.v)}</b></div>`,
+    )
+    .join("");
+};
+const card = (
+  c,
+) => `<article class="mk-card${c.wide ? " mk-wide" : ""}${c.hot ? " hot" : ""}">
+  <header><i class="${c.icon}"></i><h3>${c.title}</h3></header>
+  ${c.big != null ? `<div class="mk-big">${c.big}</div>` : ""}
+  ${c.sub ? `<p class="mk-sub">${c.sub}</p>` : ""}
+  ${c.body || ""}
+  ${c.action ? `<footer>${c.action}</footer>` : ""}
+</article>`;
+const btn = (href, label) =>
+  `<a class="mk-btn" href="${href}" download><i class="ri-download-2-line"></i>${label}</a>`;
+const btnOff = (label) => `<span class="mk-btn off">${label}</span>`;
+const go = (v, label) =>
+  `<button class="mk-btn ghost" type="button" data-go="${v}">${label}</button>`;
+
+/* the server builds each CSV: masked IDs only, held-back customers already removed */
+const dl = (kind, branch = AUD_BRANCH, product = "") =>
+  `/api/marketing/audience?kind=${enc(kind)}&format=csv` +
+  (branch ? `&branch=${enc(branch)}` : "") +
+  (product ? `&product=${enc(product)}` : "");
+
+/* ---- Overview: where risk sits, silent alerts, outcomes, what is working ---- */
+function vOverview() {
+  const o = OV.outcomes,
+    a = OV.alerts;
+  const silent = a["30"] + a["60"] + a["90"];
+  return `<div class="mk-grid">
+    ${card({ icon: "ri-money-dollar-circle-line", title: "Revenue at risk (est.)", big: REV(OV.revenue_at_risk_usd_12m), sub: "Next 12 months, from save-now and keep-warm customers, all branches", wide: true, hot: true })}
+    ${card({
+      icon: "ri-map-pin-2-line",
+      title: "Where the risk sits",
+      sub: "Revenue at risk by branch, next 12 months (est.)",
+      body: hbars(
+        OV.branches.map((b) => ({
+          k: b.branch,
+          v: b.at_risk_rev,
+          label: SHOW_REVENUE ? usd(b.at_risk_rev) : "",
+        })),
+      ),
+      action: btn(dl("save", ""), "Save-now list, all branches"),
+    })}
+    ${card({
+      icon: "ri-alarm-warning-line",
+      title: "Gone quiet",
+      big: n0(silent),
+      sub: "At-risk customers past a silent alert",
+      body: `<div class="mk-chips">${["30", "60", "90"].map((d) => `<span class="mk-chip">${d} days<b>${n0(a[d])}</b></span>`).join("")}</div>`,
+      action:
+        btn(dl("silent90", ""), "90-day list") + go("audiences", "All lists"),
+      hot: a["90"] > 0,
+    })}
+    ${card({
+      icon: "ri-flag-2-line",
+      title: "How outcomes are going",
+      big: pct(o.save_rate_pct),
+      sub: "Save rate, closed cases",
+      body: hbars([
+        { k: "Saved", v: o.saved },
+        { k: "Lost", v: o.lost },
+        { k: "Problem fixed", v: o.fixed },
+        { k: "No response", v: o.no_response },
+      ]),
+      action: `<span class="mk-muted">${n0(o.follow_ups_open)} follow-ups open · ${n0(o.follow_ups_due)} due</span>`,
+    })}
+    ${card({
+      icon: "ri-thumb-up-line",
+      title: "What is working",
+      sub: "Save rate by segment",
+      body: hbars(
+        OV.segments.map((s) => ({
+          k: s.segment,
+          v: s.save_rate_pct ?? 0,
+          label: pct(s.save_rate_pct),
+        })),
+      ),
+      action: go("products", "See cross-sell"),
+    })}
+  </div>
+  ${note(esc(OV.estimate_note))}`;
+}
+
+/* ---- Audiences: campaign lists to download ---- */
+const AUD_ICON = {
+  save: "ri-fire-line",
+  warm: "ri-chat-1-line",
+  silent30: "ri-time-line",
+  silent60: "ri-timer-line",
+  silent90: "ri-alarm-warning-line",
+  valuable_at_risk: "ri-vip-diamond-line",
+  cross_sell: "ri-hand-coin-line",
+};
+async function vAudiences() {
+  AUD = await api(
+    "/api/marketing/audience" +
+      (AUD_BRANCH ? "?branch=" + enc(AUD_BRANCH) : ""),
+  );
+  const CAP = (await api("/api/settings")).daily_limit || 25;
+  return `<div class="mk-tools">
+      <span>Branch</span>
+      <select class="mini" id="audBranch" aria-label="Branch">
+        <option value="">All branches</option>${AUD.branches
+          .map(
+            (b) =>
+              `<option ${b === AUD_BRANCH ? "selected" : ""}>${esc(b)}</option>`,
+          )
+          .join("")}
+      </select>
+      <span>${n0(AUD.suppressed)} held back: asked to leave or raised a complaint</span>
+    </div>
+    <div class="mk-grid">${AUD.audiences
+      .map((x) =>
+        card({
+          icon: AUD_ICON[x.key] || "ri-group-line",
+          title: esc(x.label),
+          big: n0(x.customers),
+          sub: esc(x.desc),
+          body:
+            `<p class="mk-muted">${SHOW_REVENUE ? usd(x.revenue_usd_12m_est) + " revenue, 12 months (est.)" : "Revenue not yet verified"}</p>` +
+            `<p class="mk-muted">${n0(Math.ceil(x.customers / CAP))} RM working days at ${CAP} a day</p>`,
+          action: x.customers
+            ? btn(dl(x.key), "Download CSV")
+            : btnOff("Empty"),
+          hot: x.key === "save" && x.customers > 0,
+        }),
+      )
+      .join("")}</div>
+    ${note(esc(AUD.note))}`;
+}
+
+/* ---- Products: real BancABC products only ---- */
+function vProducts() {
+  const P = OV.products;
+  const cards = P.products.map((p) => {
+    const remit = p.product === "Receiving remittances";
+    const big = remit ? n0(p.feedback_entries) : n0(p.customers);
+    const sub = remit
+      ? "RM feedback entries that mention remittances or family abroad"
+      : `Eligible customers · ${n0(p.blocked)} blocked`;
+    const action = remit
+      ? btnOff("RM feedback only")
+      : p.customers
+        ? btn(dl("cross_sell", "", p.product), "Download CSV")
+        : btnOff("No signal yet");
+    return card({
+      icon: "ri-shopping-bag-3-line",
+      title: esc(p.product),
+      big,
+      sub,
+      body: p.avg_value
+        ? `<p class="mk-muted">Average value score ${p.avg_value}</p>`
+        : "",
+      action,
+    });
+  });
+  return `<div class="mk-grid">${cards.join("")}</div>
+    ${note(esc(P.note))}
+    ${P.unmapped_suggestions ? note(`${n0(P.unmapped_suggestions)} model suggestions do not map to a real product, so they are left out.`) : ""}`;
+}
+
+/* ---- Customer voice: RM feedback, counts only ---- */
+function vVoice(f) {
+  const total = f.total || 0;
+  const inf = f.by_influencer || {},
+    tag = f.by_tag || {},
+    comp = f.by_competitor || {};
+  const top = (o) => Object.entries(o).map(([k, v]) => ({ k, v }));
+  const family = (inf["Family locally"] || 0) + (inf["Family abroad"] || 0);
+  const share = total ? Math.round((100 * family) / total) + "%" : "–";
+  const topComp = Object.keys(comp)[0];
+  return `<div class="mk-grid">
+    ${card({
+      icon: "ri-chat-quote-line",
+      title: "Feedback entries",
+      big: n0(total),
+      sub: "From relationship manager calls. Masked IDs only.",
+    })}
+    ${card({
+      icon: "ri-sword-line",
+      title: "Who they compare us with",
+      big: esc(topComp || "–"),
+      sub: "Most mentioned competitor",
+      body: hbars(top(comp)),
+    })}
+    ${card({
+      icon: "ri-user-heart-line",
+      title: "Family-advised customers",
+      big: share,
+      sub: "of feedback says family advised the decision",
+      body: hbars(top(inf)),
+      action: go("audiences", "Keep-warm lists"),
+      hot: family > 0,
+    })}
+    ${card({
+      icon: "ri-global-line",
+      title: "Diaspora senders",
+      big: n0(inf["Family abroad"] || 0),
+      sub: "Customers whose family abroad advised them",
+      body: `<p class="mk-sub">Remittances: US$2.45bn in 2025. 2026 is on track to pass US$3bn.</p>
+        ${note("The transaction data cannot see who receives remittances. Only RM feedback can.")}`,
+      action: go("products", "See Receiving remittances"),
+    })}
+    ${card({
+      icon: "ri-price-tag-3-line",
+      title: "What customers raise",
+      wide: true,
+      body: hbars(top(tag)),
+    })}
+  </div>`;
+}
+
+/* ---- Leaving: why customers left, from RM feedback ---- */
+function vLeaving() {
+  const L = OV.leaving;
+  const reasons = Object.entries(L.reasons).map(([k, v]) => ({ k, v }));
+  const branches = Object.entries(L.by_branch)
+    .map(([b, rs]) => ({
+      b,
+      rs,
+      total: Object.values(rs).reduce((s, x) => s + x, 0),
+    }))
+    .sort((x, y) => y.total - x.total);
+  const rows = branches
+    .map(
+      (x) =>
+        `<tr><td>${esc(x.b)}</td><td class="n">${n0(x.total)}</td><td>${Object.entries(
+          x.rs,
+        )
+          .map(([k, v]) => `${esc(k)} ${n0(v)}`)
+          .join(" · ")}</td></tr>`,
+    )
+    .join("");
+  return `<div class="mk-grid">
+    ${card({
+      icon: "ri-door-open-line",
+      title: "Customers who left",
+      big: n0(L.total),
+      sub: `${SHOW_REVENUE ? usd(L.revenue_lost_usd_est) + " revenue lost (est.)" : "Revenue not yet verified"}`,
+      action: go("audiences", "See the lists"),
+    })}
+    ${card({ icon: "ri-question-line", title: "Why they left", wide: true, body: hbars(reasons) })}
+    ${card({
+      icon: "ri-map-pin-line",
+      title: "By branch",
+      wide: true,
+      body: rows
+        ? `<table class="mk-table"><tr><th>Branch</th><th class="n">Left</th><th>Reasons</th></tr>${rows}</table>`
+        : `<p class="mk-muted">No leavers recorded yet.</p>`,
+    })}
+  </div>
+  ${note(`${n0(L.reasons["Not recorded"] || 0)} older cases have no reason recorded.`)}
+  ${note(esc(OV.estimate_note))}`;
+}
+
+/* ---- shell ---- */
+async function render() {
+  const el = $("#view");
+  document
+    .querySelectorAll("#nav a")
+    .forEach((a) => a.classList.toggle("on", a.dataset.v === view));
+  $("#h1").textContent = VIEWS[view][0];
+  $("#sub").textContent = VIEWS[view][1];
+  try {
+    if (!OV || view === "overview") OV = await api("/api/marketing/overview");
+    tiles();
+    el.innerHTML =
+      view === "overview"
+        ? vOverview()
+        : view === "audiences"
+          ? await vAudiences()
+          : view === "products"
+            ? vProducts()
+            : view === "campaigns"
+              ? await vCampaigns()
+              : view === "voice"
+                ? vVoice(await api("/api/feedback/summary"))
+                : vLeaving();
+  } catch (e) {
+    el.innerHTML = OFFLINE;
+  }
+  el.scrollTop = 0;
+}
+async function setView(v) {
+  if (!VIEWS[v]) return;
+  view = v;
+  await render();
+}
+$("#nav").addEventListener("click", (e) => {
+  const a = e.target.closest("a[data-v]");
+  if (a) setView(a.dataset.v);
+});
+$("#kpis").addEventListener("click", (e) => {
+  const b = e.target.closest(".tile");
+  if (b) setView(b.dataset.v);
+});
+$("#view").addEventListener("click", (e) => {
+  const g = e.target.closest("[data-go]");
+  if (g) setView(g.dataset.go);
+});
+$("#view").addEventListener("change", (e) => {
+  if (e.target.id === "audBranch") {
+    AUD_BRANCH = e.target.value;
+    render();
+  }
+});
+
+function tiles() {
+  if (!OV) return;
+  const t = [
+    ["ri-team-line", n0(OV.customers), "Customers watched", "", "overview"],
+    ["ri-fire-line", n0(OV.by_type.save || 0), "Save now", "hot", "audiences"],
+    ["ri-chat-1-line", n0(OV.by_type.warm || 0), "Keep warm", "", "audiences"],
+    [
+      "ri-shield-check-line",
+      pct(OV.outcomes.save_rate_pct),
+      "Save rate",
+      "",
+      "overview",
+    ],
+  ];
+  $("#kpis").innerHTML = t
+    .map(
+      (x) =>
+        `<button class="tile ${x[3]}" data-v="${x[4]}" type="button"><span class="ic"><i class="${x[0]}"></i></span><b>${x[1]}</b><span>${x[2]}</span></button>`,
+    )
+    .join("");
+  if (OV.asof)
+    $("#date").textContent =
+      "Replay · " +
+      new Date(OV.asof).toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+}
+/* ---- Campaigns: draft, approval, send, control group, results ---- */
+let CAMP_SEL = null;
+const STATUS_LABEL = {
+  draft: "Draft",
+  awaiting_approval: "Awaiting approval",
+  approved: "Approved",
+  sent: "Sent",
+  closed: "Closed",
+};
+const NEXT_STEPS = {
+  draft: [["submit", "Send for approval"]],
+  awaiting_approval: [
+    ["approve", "Approve"],
+    ["return", "Send back to draft"],
+  ],
+  approved: [["send", "Send and download list"]],
+  sent: [["close", "Close campaign"]],
+};
+const post = (u, body = {}) =>
+  fetch(u, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).then(async (r) => {
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Could not save");
+    return j;
+  });
+const campMsg = (t, bad) => {
+  const el = $("#campMsg");
+  if (el) {
+    el.textContent = t;
+    el.style.color = bad ? "var(--high)" : "";
+  }
+};
+
+async function vCampaigns() {
+  const [L, A] = await Promise.all([
+    api("/api/marketing/campaigns"),
+    api("/api/marketing/audience"),
+  ]);
+  const sel = L.campaigns.find((c) => c.id === CAMP_SEL) || null;
+  const opt = (pairs) =>
+    pairs
+      .map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`)
+      .join("");
+  const form = `<section class="mk-card">
+      <header><i class="ri-add-circle-line"></i><h3>New campaign</h3></header>
+      <div class="camp-grid">
+        <label>Name<input id="cName" class="mini" maxlength="80" placeholder="e.g. Fees review, Mutare, March"></label>
+        <label>Audience<select id="cKind" class="mini">${opt(A.audiences.map((a) => [a.key, `${a.label} (${n0(a.customers)})`]))}</select></label>
+        <label>Branch<select id="cBranch" class="mini"><option value="">All branches</option>${opt(A.branches.map((b) => [b, b]))}</select></label>
+        <label>Offer product<select id="cProd" class="mini"><option value="">No product, message only</option>${opt(OV.products.products.map((p) => [p.product, p.product]))}</select></label>
+        <label>Message<select id="cMsg" class="mini">${opt(Object.entries(L.messages).map(([k, m]) => [k, m.label]))}</select></label>
+        <label>Control group, %<input id="cPct" class="mini" type="number" min="0" max="20" value="10"></label>
+      </div>
+      <footer><button class="mk-btn" type="button" data-camp-act="new">Save as draft</button></footer>
+    </section>`;
+  const rows = L.campaigns.length
+    ? L.campaigns
+        .map(
+          (
+            c,
+          ) => `<button class="camp-row${sel && sel.id === c.id ? " on" : ""}" type="button" data-camp-sel="${c.id}">
+        <span class="camp-name">${esc(c.name)}</span>
+        <span class="camp-st">${STATUS_LABEL[c.status] || esc(c.status)}</span>
+        <span class="mk-muted">${esc(c.audience_kind)}${c.branch ? " · " + esc(c.branch) : ""}${c.product ? " · " + esc(c.product) : ""} · ${c.control_pct}% control</span>
+      </button>`,
+        )
+        .join("")
+    : `<p class="mk-muted">No campaigns yet. Save a draft to start.</p>`;
+  let detail = `<p class="mk-muted">Choose a campaign to see its steps and results.</p>`;
+  if (sel) {
+    const steps = (NEXT_STEPS[sel.status] || [])
+      .map(
+        ([s, label]) =>
+          `<button class="mk-btn${s === "approve" || s === "send" ? "" : " ghost"}" type="button" data-camp-act="${s}" data-id="${sel.id}">${label}</button>`,
+      )
+      .join("");
+    const R = sel.sent_at
+      ? await api(`/api/marketing/campaigns/${sel.id}/results`)
+      : null;
+    const g = R && R.groups;
+    const res = R
+      ? `<table class="mk-table"><tr><th></th><th class="n">Customers</th><th class="n">Contacted</th><th class="n">Saved</th><th class="n">Save rate</th></tr>
+          <tr><td>Got the message</td><td class="n">${n0(g.treatment.customers)}</td><td class="n">${n0(g.treatment.contacted)}</td><td class="n">${n0(g.treatment.saved)}</td><td class="n">${pct(g.treatment.save_rate_pct)}</td></tr>
+          <tr><td>Control, no message</td><td class="n">${n0(g.control.customers)}</td><td class="n">${n0(g.control.contacted)}</td><td class="n">${n0(g.control.saved)}</td><td class="n">${pct(g.control.save_rate_pct)}</td></tr></table>
+          <p class="mk-note">${R.lift_pts == null ? "" : `Gap: ${R.lift_pts > 0 ? "+" : ""}${R.lift_pts} points. `}${esc(R.note)}</p>`
+      : `<p class="mk-muted">Results appear once the campaign is sent.</p>`;
+    detail = `<div class="camp-steps">${steps || `<span class="mk-muted">No steps left.</span>`}</div>
+      <p class="mk-sub">Status: ${STATUS_LABEL[sel.status]} · Created by ${esc(sel.created_by)} · Approved by ${esc(sel.approved_by || "not yet")}</p>
+      ${res}
+      <h4 class="sect">History</h4>
+      ${sel.log.map((l) => `<p class="mk-muted">${esc(l.at)} · ${esc(l.actor)} · ${esc(l.to_status.replace("_", " "))}</p>`).join("")}`;
+  }
+  return `<div class="camp-wrap">
+      ${form}
+      <div class="camp-cols">
+        <section class="mk-card"><header><i class="ri-megaphone-line"></i><h3>Campaigns</h3></header><div class="camp-list">${rows}</div></section>
+        <section class="mk-card"><header><i class="ri-send-plane-line"></i><h3>${sel ? esc(sel.name) : "Details"}</h3></header>${detail}</section>
+      </div>
+      <p class="mk-note" id="campMsg"></p>
+      ${note("Message wording is a draft until Compliance approves it. Control customers never receive the message.")}
+    </div>`;
+}
+
+async function campClick(e) {
+  const pick = e.target.closest("[data-camp-sel]");
+  if (pick) {
+    CAMP_SEL = Number(pick.dataset.campSel);
+    return render();
+  }
+  const act = e.target.closest("[data-camp-act]");
+  if (!act) return;
+  try {
+    if (act.dataset.campAct === "new") {
+      const r = await post("/api/marketing/campaigns", {
+        name: $("#cName").value,
+        audience_kind: $("#cKind").value,
+        branch: $("#cBranch").value,
+        product: $("#cProd").value,
+        message_key: $("#cMsg").value,
+        control_pct: $("#cPct").value,
+      });
+      CAMP_SEL = r.id;
+    } else {
+      const step = act.dataset.campAct,
+        id = Number(act.dataset.id);
+      await post(`/api/marketing/campaigns/${id}/${step}`);
+      if (step === "send")
+        location.href = `/api/marketing/campaigns/${id}/list.csv`;
+    }
+    await render();
+  } catch (err) {
+    campMsg(err.message, true);
+  }
+}
+$("#view").addEventListener("click", campClick);
+
+/* ---- AI assistant. The server (server.py) holds the tools; this is only the chat UI. ---- */
+(() => {
+  const fab = $("#aiFab"),
+    panel = $("#aiPanel"),
+    box = $("#aiMsgs"),
+    inp = $("#aiIn"),
+    send = $("#aiSend");
+  const PAL = [
+    "#0b559f",
+    "#f5a300",
+    "#1b2a8a",
+    "#e2231a",
+    "#2f9e77",
+    "#7a5cc7",
+    "#5f6f8a",
+    "#c9a227",
+  ];
+  let hist = [],
+    busy = false,
+    status = null;
+
+  const fmt = (t) => {
+    const lines = esc(t).split("\n");
+    let h = "",
+      list = false;
+    for (const l of lines) {
+      const m = l.match(/^\s*[-*•]\s+(.*)/);
+      if (m) {
+        if (!list) {
+          h += "<ul>";
+          list = true;
+        }
+        h += `<li>${inl(m[1])}</li>`;
+        continue;
+      }
+      if (list) {
+        h += "</ul>";
+        list = false;
+      }
+      if (l.trim()) h += `<p>${inl(l)}</p>`;
+    }
+    return h + (list ? "</ul>" : "");
+  };
+  const inl = (s) =>
+    s
+      .replace(/\*\*(.+?)\*\*/g, '<b style="font-weight:600">$1</b>')
+      .replace(/`(.+?)`/g, "<code>$1</code>");
+  const num = (x) =>
+    Math.abs(x) >= 100 || Number.isInteger(x)
+      ? n0(Math.round(x))
+      : String(Math.round(x * 100) / 100);
+
+  function chart(c) {
+    const L = c.labels || [],
+      V = c.values || [],
+      max = Math.max(...V.map(Math.abs), 1e-9);
+    let body = "";
+    if (c.type === "bar") {
+      body = L.map(
+        (l, i) =>
+          `<div class="ai-hb"><span title="${esc(l)}">${esc(l)}</span><div class="t"><i style="width:${Math.max(2, (Math.abs(V[i]) / max) * 100)}%${V[i] < 0 ? ";background:var(--red)" : ""}"></i></div><b>${num(V[i])}</b></div>`,
+      ).join("");
+    } else if (c.type === "histogram") {
+      const W = 320,
+        H = 130,
+        bw = W / V.length;
+      body =
+        `<svg viewBox="0 0 ${W} ${H + 26}" role="img" aria-label="${esc(c.title)}">` +
+        V.map((v, i) => {
+          const h = (v / max) * H;
+          return `<rect x="${i * bw + 1}" y="${H - h}" width="${bw - 2}" height="${h}" rx="3" fill="var(--blue)"><title>${esc(L[i])}: ${v}</title></rect>`;
+        }).join("") +
+        `<text x="0" y="${H + 16}" font-size="10" fill="var(--muted)">${esc((L[0] || "").split("-")[0])}</text><text x="${W}" y="${H + 16}" font-size="10" text-anchor="end" fill="var(--muted)">${esc((L[L.length - 1] || "").split("-").pop())}</text><text x="${W / 2}" y="${H + 16}" font-size="10" text-anchor="middle" fill="var(--muted)">peak ${num(max)} customers</text></svg>`;
+    } else if (c.type === "donut") {
+      const tot = V.reduce((a, b) => a + Math.max(b, 0), 0) || 1,
+        R = 46,
+        C = 2 * Math.PI * R;
+      let off = 0;
+      body =
+        `<svg viewBox="0 0 120 120" style="max-width:150px;margin:auto" role="img" aria-label="${esc(c.title)}"><g transform="rotate(-90 60 60)">` +
+        V.map((v, i) => {
+          const d = (Math.max(v, 0) / tot) * C,
+            s = `<circle cx="60" cy="60" r="${R}" fill="none" stroke="${PAL[i % PAL.length]}" stroke-width="20" stroke-dasharray="${d} ${C - d}" stroke-dashoffset="${-off}"><title>${esc(L[i])}: ${v}</title></circle>`;
+          off += d;
+          return s;
+        }).join("") +
+        `</g><text x="60" y="64" text-anchor="middle" font-size="13" fill="var(--ink)">${num(tot)}</text></svg><div class="ai-leg">` +
+        L.map(
+          (l, i) =>
+            `<span><i style="background:${PAL[i % PAL.length]}"></i>${esc(l)} ${num(V[i])} (${Math.round((Math.max(V[i], 0) / tot) * 100)}%)</span>`,
+        ).join("") +
+        "</div>";
+    } else if (c.type === "line") {
+      const W = 320,
+        H = 120,
+        lo = Math.min(...V, 0),
+        hi = Math.max(...V, 1e-9),
+        sx = (i) =>
+          V.length > 1 ? (i / (V.length - 1)) * (W - 10) + 5 : W / 2,
+        sy = (v) => H - ((v - lo) / (hi - lo || 1)) * (H - 10) - 5;
+      body =
+        `<svg viewBox="0 0 ${W} ${H + 22}" role="img" aria-label="${esc(c.title)}"><polyline fill="none" stroke="var(--blue)" stroke-width="2.5" stroke-linejoin="round" points="${V.map((v, i) => sx(i) + "," + sy(v)).join(" ")}"/>` +
+        V.map(
+          (v, i) =>
+            `<circle cx="${sx(i)}" cy="${sy(v)}" r="3.5" fill="var(--gold)"><title>${esc(L[i])}: ${v}</title></circle>`,
+        ).join("") +
+        `<text x="0" y="${H + 16}" font-size="10" fill="var(--muted)">${esc(L[0] || "")}</text><text x="${W}" y="${H + 16}" font-size="10" text-anchor="end" fill="var(--muted)">${esc(L[L.length - 1] || "")}</text></svg>`;
+    }
+    return `<div class="ai-chart"><h4>${esc(c.title || "")}</h4>${body}</div>`;
+  }
+
+  function add(cls, html) {
+    const d = document.createElement("div");
+    d.className = "ai-m " + cls;
+    d.innerHTML = html;
+    box.appendChild(d);
+    box.scrollTop = box.scrollHeight;
+    return d;
+  }
+
+  function context() {
+    $("#aiCtx").className = "ai-ctx";
+    $("#aiCtx").innerHTML = "";
+    const q = [
+      "Where is revenue at risk by branch?",
+      "Which segment saves best?",
+      "How does the model work?",
+    ];
+    $("#aiChips").innerHTML = hist.length
+      ? ""
+      : q.map((t) => `<button class="ai-chip">${esc(t)}</button>`).join("");
+  }
+
+  async function checkStatus() {
+    try {
+      status = await api("/api/agent/status");
+    } catch {
+      status = { ready: false };
+    }
+    if (!status.ready && !hist.length && !box.querySelector(".setup")) {
+      add(
+        "a setup",
+        `<p><b style="font-weight:600">The local assistant is not running.</b> Start Ollama on this laptop (<code>ollama serve</code>), then reload this page.</p>`,
+      );
+    }
+  }
+
+  function open(on) {
+    panel.hidden = !on;
+    fab.classList.toggle("open", on);
+    fab.setAttribute("aria-expanded", on);
+    fab.querySelector("i").className = on
+      ? "ri-close-line"
+      : "ri-sparkling-2-fill";
+    if (on) {
+      if (!box.children.length)
+        add(
+          "a",
+          `<p>Hi. Ask me about the bank-wide numbers, how a score works, or ask for a chart. I read your live data, so the numbers are never guessed.</p>`,
+        );
+      context();
+      if (status === null) checkStatus();
+      setTimeout(() => inp.focus(), 50);
+    }
+  }
+
+  async function ask(text) {
+    text = text.trim();
+    if (!text || busy) return;
+    busy = true;
+    send.disabled = true;
+    inp.value = "";
+    inp.style.height = "";
+    hist.push({ role: "user", content: text });
+    add("u", esc(text));
+    context();
+    const wait = add(
+      "a",
+      `<span class="ai-dots"><span></span><span></span><span></span></span>`,
+    );
+    const ctl = new AbortController(),
+      tm = setTimeout(() => ctl.abort(), 120000);
+    try {
+      const r = await api("/api/agent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: hist, open_id: null }),
+        signal: ctl.signal,
+      });
+      wait.remove();
+      if (r.error) {
+        add("a err", esc(r.error));
+        hist.pop();
+      } else {
+        hist.push({ role: "assistant", content: r.reply });
+        add("a", fmt(r.reply) + (r.charts || []).map(chart).join(""));
+      }
+    } catch (e) {
+      wait.remove();
+      add(
+        "a err",
+        e.name === "AbortError"
+          ? "No reply after 2 minutes. Check the terminal running server.py."
+          : "The server returned an error. Check the terminal running server.py.",
+      );
+      hist.pop();
+    } finally {
+      clearTimeout(tm);
+    }
+    busy = false;
+    send.disabled = false;
+    inp.focus();
+  }
+
+  fab.addEventListener("click", () => open(panel.hidden));
+  $("#aiClose").addEventListener("click", () => {
+    open(false);
+    fab.focus();
+  });
+  $("#aiClear").addEventListener("click", () => {
+    hist = [];
+    box.innerHTML = "";
+    open(true);
+  });
+  send.addEventListener("click", () => ask(inp.value));
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      ask(inp.value);
+    }
+  });
+  inp.addEventListener("input", () => {
+    inp.style.height = "auto";
+    inp.style.height = Math.min(inp.scrollHeight, 90) + "px";
+  });
+  $("#aiChips").addEventListener("click", (e) => {
+    const b = e.target.closest(".ai-chip");
+    if (b) ask(b.textContent);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !panel.hidden) open(false);
+  });
+})();
+
+/* Theme: the same switch and memory as the RM and IT Administrator pages */
+(() => {
+  const root = document.documentElement;
+  const setTheme = (th) => {
+    root.dataset.theme = th;
+    document.querySelector("#theme i").className =
+      th === "dark" ? "ri-sun-line" : "ri-moon-line";
+  };
+  try {
+    setTheme(localStorage.getItem("c404-theme") || "light");
+  } catch {
+    setTheme("light");
+  }
+  document.querySelector("#theme").addEventListener("click", () => {
+    const th = root.dataset.theme === "dark" ? "light" : "dark";
+    setTheme(th);
+    try {
+      localStorage.setItem("c404-theme", th);
+    } catch {}
+  });
+})();
+render();

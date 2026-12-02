@@ -1,0 +1,519 @@
+/* Churn404 · Marketing HoD page. Shell, tiles and the assistant come from neu.css, admin.css and rm.css.
+   This file holds only the Marketing cards, lists and charts. */
+
+/* ===== 1.0 Variables ===== */
+:root {
+    --blue: var(--navy);
+    --gold: var(--amber);
+    --raise: 0 0 0 1px var(--line);
+    --inset: inset 0 0 0 1px var(--line);
+}
+
+[hidden] {
+    display: none !important
+}
+
+/* ===== 2.0 Scrolling: the view scrolls inside its panel, the page never does ===== */
+.other {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 18px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px
+}
+
+.other::-webkit-scrollbar {
+    width: 8px
+}
+
+.other::-webkit-scrollbar-track {
+    background: transparent
+}
+
+.other::-webkit-scrollbar-thumb {
+    background: rgba(11, 85, 159, .25);
+    border-radius: 99px
+}
+
+/* ===== 3.0 Cards: compact, one number, one action ===== */
+.mk-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 12px;
+    align-items: stretch
+}
+
+.mk-card {
+    background: var(--page);
+    box-shadow: var(--raise);
+    border-radius: 16px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0
+}
+
+.mk-card.mk-wide {
+    grid-column: 1 / -1
+}
+
+.mk-card.hot {
+    box-shadow: 0 0 0 1px var(--gold)
+}
+
+.mk-card header {
+    display: flex;
+    align-items: center;
+    gap: 8px
+}
+
+.mk-card header i {
+    font-size: 18px;
+    color: var(--blue)
+}
+
+.mk-card.hot header i {
+    color: var(--gold)
+}
+
+.mk-card h3 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--ink)
+}
+
+.mk-big {
+    font-family: Manrope, sans-serif;
+    font-size: 22px;
+    font-weight: 800;
+    line-height: 1.1;
+    color: var(--indigo);
+    overflow-wrap: anywhere
+}
+
+.mk-sub,
+.mk-muted {
+    font-size: 12px;
+    color: var(--muted);
+    margin: 0
+}
+
+.mk-card footer {
+    margin-top: auto;
+    padding-top: 6px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center
+}
+
+.mk-note {
+    font-size: 12px;
+    color: var(--muted);
+    margin: 0;
+    display: flex;
+    gap: 6px;
+    align-items: flex-start
+}
+
+.mk-note i {
+    margin-top: 2px
+}
+
+/* ===== 4.0 Buttons ===== */
+.mk-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 99px;
+    background: var(--blue);
+    color: #fff;
+    font: inherit;
+    font-size: 12px;
+    text-decoration: none;
+    border: 0;
+    cursor: pointer;
+    white-space: nowrap
+}
+
+.mk-btn.ghost {
+    background: var(--page);
+    color: var(--blue);
+    box-shadow: var(--inset)
+}
+
+.mk-btn.off {
+    background: transparent;
+    color: var(--muted);
+    box-shadow: var(--inset);
+    cursor: default
+}
+
+/* ===== 5.0 Horizontal bars (no chart library) ===== */
+.hb {
+    display: grid;
+    grid-template-columns: minmax(0, 110px) minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+    font-size: 12px;
+    margin: 3px 0
+}
+
+.hb-k {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink)
+}
+
+.hb-t {
+    height: 7px;
+    border-radius: 99px;
+    background: var(--page);
+    box-shadow: var(--inset);
+    overflow: hidden
+}
+
+.hb-t i {
+    display: block;
+    height: 100%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, var(--blue), #3ea0ff)
+}
+
+.hb b {
+    font-weight: 500;
+    color: var(--ink);
+    white-space: nowrap
+}
+
+/* ===== 6.0 Chips, tables and tools ===== */
+.mk-chips {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap
+}
+
+.mk-chip {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 99px;
+    box-shadow: var(--inset);
+    color: var(--muted)
+}
+
+.mk-chip b {
+    margin-left: 6px;
+    color: var(--ink);
+    font-weight: 600
+}
+
+.mk-tools {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 13px;
+    color: var(--muted)
+}
+
+.mini {
+    padding: 5px 10px;
+    border-radius: 10px;
+    background: var(--page);
+    box-shadow: var(--inset);
+    color: var(--ink);
+    font: inherit;
+    font-size: 12px;
+    border: 0;
+    outline: 0
+}
+
+.mk-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px
+}
+
+.mk-table th,
+.mk-table td {
+    padding: 8px 6px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    font-weight: 400;
+    vertical-align: top
+}
+
+.mk-table th {
+    color: var(--muted);
+    font-size: 12px
+}
+
+.mk-table .n {
+    text-align: right;
+    white-space: nowrap
+}
+
+@media (max-width: 640px) {
+    .mk-grid {
+        grid-template-columns: 1fr
+    }
+}
+
+/* ===== 8.0 Campaigns ===== */
+.camp-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 12px
+}
+
+.camp-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 12px
+}
+
+.camp-grid label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--muted)
+}
+
+.camp-grid .mini {
+    width: 100%;
+    box-sizing: border-box
+}
+
+.camp-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+    gap: 12px
+}
+
+.camp-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 360px;
+    overflow: auto
+}
+
+.camp-row {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    text-align: left;
+    padding: 10px 12px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--page);
+    box-shadow: var(--inset);
+    font: inherit;
+    color: var(--ink);
+    cursor: pointer
+}
+
+.camp-row.on {
+    box-shadow: 0 0 0 2px var(--blue)
+}
+
+.camp-name {
+    font-size: 13px
+}
+
+.camp-st {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 99px;
+    background: var(--gold-soft);
+    color: #9a5e00
+}
+
+.camp-steps {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 4px 0 8px
+}
+
+@media (max-width: 860px) {
+    .camp-cols {
+        grid-template-columns: 1fr
+    }
+}
+
+/* ---- assistant (unchanged) ---- */
+.ai-fab .ri-close-line {
+    display: none
+}
+
+.ai-fab.open .ri-close-line {
+    display: block
+}
+
+.ai-fab.open .ri-sparkling-2-fill {
+    display: none
+}
+
+.ai-panel[hidden] {
+    display: none
+}
+
+@keyframes aiIn {
+    from {
+        opacity: 0;
+        transform: translateY(10px) scale(.97)
+    }
+}
+
+.ai-head i.lead {
+    font-size: 22px;
+    color: var(--gold)
+}
+
+.ai-ctx {
+    margin: 0 14px 6px;
+    font-size: 12.5px;
+    color: var(--muted)
+}
+
+.ai-ctx:empty {
+    display: none
+}
+
+@keyframes aiDot {
+    50% {
+        opacity: .25;
+        transform: translateY(-3px)
+    }
+}
+
+.ai-chart {
+    margin-top: 8px;
+    padding: 10px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, .55);
+    border: 1px solid rgba(255, 255, 255, .9)
+}
+
+.ai-chart h4 {
+    margin: 0 0 8px;
+    font-weight: 400;
+    font-size: 12.5px;
+    color: var(--ink)
+}
+
+.ai-chart svg {
+    width: 100%;
+    height: auto;
+    display: block
+}
+
+.ai-hb {
+    display: grid;
+    grid-template-columns: 96px 1fr 44px;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    margin: 4px 0;
+    color: var(--muted)
+}
+
+.ai-hb .t {
+    height: 12px;
+    border-radius: 6px;
+    background: rgba(11, 85, 159, .08);
+    overflow: hidden
+}
+
+.ai-hb .t i {
+    display: block;
+    height: 100%;
+    border-radius: 6px;
+    background: linear-gradient(90deg, var(--indigo), var(--blue))
+}
+
+.ai-hb b {
+    font-weight: 400;
+    color: var(--ink);
+    text-align: right
+}
+
+.ai-hb span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap
+}
+
+.ai-leg {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-top: 8px;
+    font-size: 11.5px;
+    color: var(--muted)
+}
+
+.ai-leg i {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 3px;
+    margin-right: 5px
+}
+
+/* ===== 7.0 Hero KPI row: five tiles fit the hero, wrap on narrow screens ===== */
+.hero .tiles {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+    width: 100%
+}
+
+.hero .tiles .tile {
+    min-width: 0;
+    width: auto;
+    padding: 10px 12px;
+    gap: 10px;
+    overflow: hidden
+}
+
+.hero .tiles .tile .ic {
+    flex: none;
+    width: 32px;
+    height: 32px
+}
+
+.hero .tiles .tile b {
+    font-size: clamp(14px, 1.3vw, 18px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0
+}
+
+.hero .tiles .tile span:not(.ic) {
+    font-size: 11.5px;
+    line-height: 1.2;
+    min-width: 0
+}
+
+@media (max-width: 1100px) {
+    .hero .tiles {
+        grid-template-columns: repeat(3, minmax(0, 1fr))
+    }
+}
+
+@media (max-width: 640px) {
+    .hero .tiles {
+        grid-template-columns: repeat(2, minmax(0, 1fr))
+    }
+}
