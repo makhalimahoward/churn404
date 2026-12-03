@@ -1,185 +1,111 @@
-"""Churn404 local server. Serves the dashboard and a small JSON API over output/queue.csv.
-Staff actions are saved in a local SQLite database (output/churn404.db).
+"""Churn404 charts: plain SVG, standard library only. Every function returns an SVG string.
+Histogram, pie (donut) and bar charts. Counts only, no customer rows."""
+import math
+from collections import Counter
+from html import escape
 
-Run:  python server.py [--out output] [--port 8000]   then open http://127.0.0.1:8000
-Binds to 127.0.0.1 only: nothing leaves this computer. Standard library only.
-"""
-import argparse, csv, json, re, sqlite3, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+NAVY, INK, MUTED, GRID = "#0b559f", "#0f2746", "#5a6b85", "#d7deea"
+PALETTE = ["#0b559f", "#f5a300", "#3ea0ff", "#8a98b2", "#c9d4e8", "#0f2746"]
 
-HERE = Path(__file__).resolve().parent
-ap = argparse.ArgumentParser()
-ap.add_argument("--out", default=str(HERE / "output"))
-ap.add_argument("--port", type=int, default=8000)
-args = ap.parse_args()
-OUT = Path(args.out)
-CFG = json.load(open(HERE / "settings.json"))
-STAFF = CFG.get("staff_name", "Relationship manager")
-TYPES = ["save", "warm", "grow", "leave"]
 
-# ---- load the scored queue once ----
-def conv(r):
-    for k in ("rank", "value_score", "days_quiet", "txns_30d", "txns_90d", "history_txns"):
-        r[k] = int(r[k])
-    for k in ("score", "usual_gap_days", "rhythm_ratio"):
-        r[k] = float(r[k])
-    for k in ("eligible", "in_daily_list"):
-        r[k] = r[k] == "True"
-    r["went_quiet"] = int(float(r["went_quiet"])) if r["went_quiet"] not in ("", None) else None
-    return r
+def _svg(width, height, body, title):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="100%" '
+            f'role="img" aria-label="{escape(title)}" style="font-family:Arial,sans-serif">{body}</svg>')
 
-with open(OUT / "queue.csv", newline="") as f:
-    Q = sorted((conv(r) for r in csv.DictReader(f)), key=lambda r: r["rank"])
-BY_ID = {r["masked_id"]: r for r in Q}
-BY_TYPE = {t: [r for r in Q if r["type"] == t] for t in TYPES}
-NONLEAVE = [r for r in Q if r["type"] != "leave"]
-META = json.load(open(OUT / "queue_meta.json"))
-TRACE = json.load(open(OUT / "trace.json")) if (OUT / "trace.json").exists() else {}
-COMPARE = json.load(open(OUT / "comparison.json")) if (OUT / "comparison.json").exists() else {}
-HEALTH = json.load(open(OUT / "data_health.json"))
-RUNTIME = OUT / "runtime.json"
-LIMIT = CFG["daily_limit"]
-if RUNTIME.exists():
-    LIMIT = json.load(open(RUNTIME)).get("daily_limit", LIMIT)
 
-# ---- local action record (schema is Postgres-compatible) ----
-DB = OUT / "churn404.db"
-def db():
-    c = sqlite3.connect(DB)
-    c.row_factory = sqlite3.Row
-    return c
-with db() as c:
-    c.execute("""CREATE TABLE IF NOT EXISTS actions (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, masked_id TEXT NOT NULL, type TEXT NOT NULL,
-        action TEXT NOT NULL, outcome TEXT NOT NULL, staff TEXT NOT NULL, created_at TEXT NOT NULL)""")
-    c.execute("""CREATE TABLE IF NOT EXISTS assignments (
-        masked_id TEXT PRIMARY KEY, assignee TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+def _title(title):
+    return f'<text x="0" y="16" fill="{INK}" font-size="13" font-weight="bold">{escape(title)}</text>'
 
-def done_ids():
-    with db() as c:
-        return {r[0] for r in c.execute("SELECT DISTINCT masked_id FROM actions")}
 
-def assignee_of(mid):
-    with db() as c:
-        r = c.execute("SELECT assignee FROM assignments WHERE masked_id=?", (mid,)).fetchone()
-    return r["assignee"] if r else ""
+def _empty(title, width, text="No data yet for this branch."):
+    return _svg(width, 80, _title(title) + f'<text x="0" y="48" fill="{MUTED}" font-size="12">{escape(text)}</text>', title)
 
-def out_row(r, done):
-    d = dict(r); d["done"] = r["masked_id"] in done; d["assignee"] = assignee_of(r["masked_id"]); return d
 
-def meta():
-    return {**META, "daily_limit": LIMIT}
+def hbars(items, title, width=340):
+    """Horizontal bars. items = [(label, count)]. Shows the biggest eight."""
+    items = [(str(k), int(v)) for k, v in items if int(v) > 0][:8]
+    if not items:
+        return _empty(title, width)
+    row, pad = 26, 130
+    top = max(v for _, v in items)
+    body = [_title(title)]
+    for i, (label, value) in enumerate(items):
+        y = 30 + i * row
+        bw = max(2, int((width - pad - 40) * value / top))
+        body.append(f'<text x="0" y="{y + 13}" fill="{INK}" font-size="12">{escape(label[:20])}</text>')
+        body.append(f'<rect x="{pad}" y="{y}" width="{bw}" height="16" rx="4" fill="{NAVY}"/>')
+        body.append(f'<text x="{pad + bw + 6}" y="{y + 13}" fill="{INK}" font-size="12">{value}</text>')
+    return _svg(width, 34 + len(items) * row, "".join(body), title)
 
-def listing(t, limit):
-    return NONLEAVE[:limit] if t == "all" else BY_TYPE[t][:limit]
 
-def api_queue(qs):
-    t = qs.get("type", ["all"])[0]
-    if t != "all" and t not in TYPES:
-        t = "all"
-    done = done_ids()
-    shown = NONLEAVE[:LIMIT]  # the daily list: top N across all contact types
-    counts = {"all": len(Q), **{k: len(v) for k, v in BY_TYPE.items()}}
-    m = {**meta(), "list_size": len(shown), "done_today": sum(r["masked_id"] in done for r in shown)}
-    return {"meta": m, "counts": counts, "rows": [out_row(r, done) for r in listing(t, LIMIT)]}
+def histogram(items, title, width=520, height=230):
+    """Vertical bars, one per period. items = [(label, count)] in date order."""
+    items = [(str(k), int(v)) for k, v in items]
+    if not items:
+        return _empty(title, width)
+    left, bottom, top = 36, 44, 34
+    plot_w, plot_h = width - left - 12, height - top - bottom
+    peak = max(v for _, v in items) or 1
+    slot = plot_w / len(items)
+    bw = max(6, slot * 0.7)
+    body = [_title(title), f'<line x1="{left}" y1="{height - bottom}" x2="{width - 12}" y2="{height - bottom}" stroke="{GRID}"/>']
+    for i, (label, value) in enumerate(items):
+        h = plot_h * value / peak
+        x = left + i * slot + (slot - bw) / 2
+        y = height - bottom - h
+        body.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{bw:.1f}" height="{h:.1f}" rx="3" fill="{NAVY}"/>')
+        body.append(f'<text x="{x + bw / 2:.1f}" y="{y - 5:.1f}" text-anchor="middle" font-size="12" fill="{INK}">{value}</text>')
+        body.append(f'<text x="{x + bw / 2:.1f}" y="{height - bottom + 16}" text-anchor="middle" font-size="11" fill="{MUTED}">{escape(label)}</text>')
+    return _svg(width, height, "".join(body), title)
 
-def api_customers(qs):
-    s = qs.get("q", [""])[0].strip().lower()
-    done = done_ids()
-    rows = [r for r in Q if not s or s in r["masked_id"]][:100]
-    return {"rows": [out_row(r, done) for r in rows]}
 
-def api_results():
-    done = done_ids()
-    shown = NONLEAVE[:LIMIT]
-    bars, to_do = {}, 0
-    for t in ("save", "warm", "grow"):
-        ids = {r["masked_id"] for r in shown if r["type"] == t}
-        d = len(ids & done)
-        bars[t] = {"done": d, "total": len(ids)}
-        to_do += len(ids) - d
-    return {"closed": len(done), "to_do": to_do, "bars": bars,
-            "blocked": sum(r["offer_status"] == "blocked" for r in shown)}
+def donut(items, title, width=340, height=230):
+    """A pie chart drawn as a ring, with a legend. items = [(label, count)]."""
+    items = [(str(k), int(v)) for k, v in items if int(v) > 0]
+    if not items:
+        return _empty(title, width)
+    total = sum(v for _, v in items)
+    cx, cy, outer, inner = 92, 128, 82, 46
+    body = [_title(title)]
+    if len(items) == 1:
+        body.append(f'<circle cx="{cx}" cy="{cy}" r="{(outer + inner) / 2}" fill="none" stroke="{PALETTE[0]}" stroke-width="{outer - inner}"/>')
+    else:
+        angle = -math.pi / 2
+        for i, (_, value) in enumerate(items):
+            sweep = 2 * math.pi * value / total
+            a0, a1 = angle, angle + sweep
+            large = 1 if sweep > math.pi else 0
+            xo0, yo0 = cx + outer * math.cos(a0), cy + outer * math.sin(a0)
+            xo1, yo1 = cx + outer * math.cos(a1), cy + outer * math.sin(a1)
+            xi1, yi1 = cx + inner * math.cos(a1), cy + inner * math.sin(a1)
+            xi0, yi0 = cx + inner * math.cos(a0), cy + inner * math.sin(a0)
+            d = (f"M{xo0:.1f},{yo0:.1f} A{outer},{outer} 0 {large} 1 {xo1:.1f},{yo1:.1f} "
+                 f"L{xi1:.1f},{yi1:.1f} A{inner},{inner} 0 {large} 0 {xi0:.1f},{yi0:.1f} Z")
+            body.append(f'<path d="{d}" fill="{PALETTE[i % len(PALETTE)]}"/>')
+            angle = a1
+    for i, (label, value) in enumerate(items):
+        y = 70 + i * 24
+        body.append(f'<rect x="200" y="{y - 10}" width="12" height="12" rx="2" fill="{PALETTE[i % len(PALETTE)]}"/>')
+        body.append(f'<text x="220" y="{y}" fill="{INK}" font-size="12">{escape(label[:18])} '
+                    f'<tspan fill="{MUTED}">{value} ({round(100 * value / total)}%)</tspan></text>')
+    return _svg(width, height, "".join(body), title)
 
-def api_actions():
-    with db() as c:
-        rows = [dict(r) for r in c.execute("SELECT * FROM actions ORDER BY id DESC LIMIT 200")]
-    return {"rows": rows}
 
-class H(BaseHTTPRequestHandler):
-    def log_message(self, *a): pass
-
-    def send(self, code, body, ctype="application/json"):
-        b = body if isinstance(body, bytes) else json.dumps(body).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", ctype + ("; charset=utf-8" if "text" in ctype else ""))
-        self.send_header("Content-Length", str(len(b)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers(); self.wfile.write(b)
-
-    def do_GET(self):
-        u = urlparse(self.path); qs = parse_qs(u.query); p = u.path
-        try:
-            if p in ("/", "/index.html"):
-                return self.send(200, (HERE / "index.html").read_bytes(), "text/html")
-            if p.startswith("/charts/"):
-                name = p.rsplit("/", 1)[-1]
-                f = OUT / "charts" / name
-                if re.fullmatch(r"[0-9a-f]{8}_(timeline|contrib)\.svg", name) and f.exists():
-                    return self.send(200, f.read_bytes(), "image/svg+xml")
-                return self.send(404, {"error": "not found"})
-            if p == "/api/queue": return self.send(200, api_queue(qs))
-            if p == "/api/customers": return self.send(200, api_customers(qs))
-            if p.startswith("/api/customer/"):
-                r = BY_ID.get(p.rsplit("/", 1)[1])
-                return self.send(200, {"row": out_row(r, done_ids()) if r else None})
-            if p.startswith("/api/trace/"):
-                return self.send(200, {"trace": TRACE.get(p.rsplit("/", 1)[1])})
-            if p == "/api/comparison": return self.send(200, COMPARE)
-            if p == "/api/results": return self.send(200, api_results())
-            if p == "/api/actions": return self.send(200, api_actions())
-            if p == "/api/health": return self.send(200, {**HEALTH, "meta": meta()})
-            if p == "/api/settings": return self.send(200, {"daily_limit": LIMIT})
-        except Exception as e:
-            return self.send(500, {"error": str(e)})
-        self.send(404, {"error": "not found"})
-
-    def do_POST(self):
-        global LIMIT
-        try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-            if self.path == "/api/action":
-                r = BY_ID.get(body.get("masked_id"))
-                if not r or r["type"] == "leave":
-                    return self.send(400, {"error": "unknown customer or no contact needed"})
-                with db() as c:
-                    c.execute("INSERT INTO actions (masked_id,type,action,outcome,staff,created_at) VALUES (?,?,?,?,?,?)",
-                              (r["masked_id"], r["type"], r["action"], str(body.get("outcome", ""))[:80] or "Done",
-                               STAFF, time.strftime("%Y-%m-%d %H:%M:%S")))
-                return self.send(200, {"ok": True})
-            if self.path == "/api/assign":
-                r = BY_ID.get(body.get("masked_id"))
-                if not r or r["type"] == "leave":
-                    return self.send(400, {"error": "unknown customer or no contact needed"})
-                name = str(body.get("assignee") or STAFF)[:60]
-                with db() as c:
-                    c.execute("INSERT INTO assignments (masked_id,assignee,updated_at) VALUES (?,?,?) "
-                              "ON CONFLICT(masked_id) DO UPDATE SET assignee=excluded.assignee, updated_at=excluded.updated_at",
-                              (r["masked_id"], name, time.strftime("%Y-%m-%d %H:%M:%S")))
-                return self.send(200, {"ok": True, "assignee": name})
-            if self.path == "/api/settings":
-                n = int(body.get("daily_limit", LIMIT))
-                if not 5 <= n <= 200:
-                    return self.send(400, {"error": "daily_limit must be 5 to 200"})
-                LIMIT = n
-                RUNTIME.write_text(json.dumps({"daily_limit": LIMIT}))
-                return self.send(200, {"daily_limit": LIMIT})
-        except Exception as e:
-            return self.send(500, {"error": str(e)})
-        self.send(404, {"error": "not found"})
-
-if __name__ == "__main__":
-    print(f"Churn404 on http://127.0.0.1:{args.port}  ({len(Q):,} customers, {META['label']}, daily limit {LIMIT})")
-    ThreadingHTTPServer(("127.0.0.1", args.port), H).serve_forever()
+def voice_pack(rows):
+    """rows = feedback rows for one branch: created_at, influencer, tags. Returns counts and SVG only."""
+    months = Counter(r["created_at"][:7] for r in rows if r.get("created_at"))
+    days = Counter(r["created_at"][:10] for r in rows if r.get("created_at"))
+    influencers = Counter(r.get("influencer") or "Not recorded" for r in rows)
+    tags = Counter(t for r in rows for t in (r.get("tags") or "").split(",") if t)
+    if len(months) >= 2:
+        volume, volume_title = sorted(months.items()), "Conversations logged, by month"
+    else:
+        volume, volume_title = [(d[5:], n) for d, n in sorted(days.items())], "Conversations logged, by day"
+    return {
+        "total": len(rows),
+        "charts": {
+            "trend": histogram(volume, volume_title),
+            "influencer": donut(influencers.most_common(), "Who advised the customer"),
+            "tags": hbars(tags.most_common(), "What customers raised"),
+        },
+    }

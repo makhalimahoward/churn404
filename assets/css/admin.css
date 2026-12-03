@@ -2630,112 +2630,105 @@ html[data-theme="dark"] .cmp-back textarea {
   margin: 3px 0
 }
 
-/* ========== Scroll inside the cards, not the whole page (same idea as the audit log) ========== */
-#teamMini,
-#v-team .table-wrap,
-#pending,
-.cmp-scroll {
+/* ========== Fit the window: the header stays put, each screen takes the rest, only lists scroll ========== */
+html,
+body {
+  height: 100%
+}
+
+body {
+  overflow: hidden
+}
+
+.content {
+  box-sizing: border-box;
+  height: 100vh;
+  height: 100dvh;
+  padding-bottom: 18px
+}
+
+.content>.hero,
+.content>.note {
+  flex: none
+}
+
+.content>.view {
+  flex: 1 1 0;
+  min-height: 0
+}
+
+/* One-card screens: heading and filters stay, the list inside scrolls */
+.content>.view.card:not([hidden]) {
+  display: flex;
+  flex-direction: column
+}
+
+.content>.view.card>* {
+  flex: none
+}
+
+.content>.view.card>#pending,
+.content>.view.card>.cmp-scroll,
+.content>.view.card>.table-wrap,
+.content>.view.card>.pane:not([hidden]) {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   padding-right: 6px;
   scrollbar-width: thin
 }
 
-#teamMini {
-  max-height: calc(100vh - 770px);
-  min-height: 200px
-}
-
+#v-audit .table-wrap,
 #v-team .table-wrap {
-  max-height: calc(100vh - 400px);
-  min-height: 260px
+  max-height: none;
+  min-height: 0
 }
 
-#pending {
-  max-height: calc(100vh - 450px);
-  min-height: 240px
+/* Overview: the top row is its natural height, the Team card gets the rest and its list scrolls */
+#v-overview {
+  grid-template-rows: auto minmax(170px, 1fr);
+  overflow-y: auto
 }
 
-.cmp-scroll {
-  max-height: calc(100vh - 440px);
-  min-height: 260px
+#v-overview .c-team {
+  align-self: stretch;
+  min-height: 0;
+  overflow: hidden
 }
 
+#teamMini {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  padding-right: 6px;
+  scrollbar-width: thin
+}
+
+/* Phones and narrow windows: let the page scroll normally */
 @media (max-width: 900px) {
-
-  #teamMini,
-  #v-team .table-wrap,
-  #pending,
-  .cmp-scroll {
-    max-height: none
-  }
-}
-
-/* ===== FIT TO SCREEN: page never scrolls, cards scroll inside ===== */
-@media (min-width: 901px) {
 
   html,
   body {
-    height: 100%;
-    overflow: hidden;
+    height: auto;
+    overflow: auto
   }
 
   .content {
-    height: 100vh;
-    height: 100dvh;
-    box-sizing: border-box;
-    padding-bottom: 16px;
-    overflow: hidden;
+    height: auto
   }
 
-  .content>.view:not([hidden]) {
-    flex: 1 1 0;
-    min-height: 0;
-  }
-
-  /* Overview: top row and Team share the height */
-  #v-overview {
-    grid-template-rows: minmax(0, 5fr) minmax(0, 4fr);
-  }
-
-  #v-overview .c-attn,
-  #v-overview .c-health {
-    height: auto;
-    min-height: 0;
-  }
-
-  #v-overview .c-team {
-    min-height: 0;
-    overflow: hidden;
-  }
-
+  .content>.view,
+  .content>.view.card>#pending,
+  .content>.view.card>.cmp-scroll,
+  .content>.view.card>.table-wrap,
+  .content>.view.card>.pane:not([hidden]),
   #teamMini {
-    flex: 1 1 0;
-    min-height: 0;
-    overflow-y: auto;
-    scrollbar-width: thin;
+    overflow: visible;
+    flex: none
   }
 
-  /* Every other screen scrolls inside its own card */
-  .content>.view.card:not(#v-overview):not([hidden]) {
-    overflow-y: auto;
-    scrollbar-width: thin;
-  }
-
-  /* Short laptop screens: slimmer header, more room for the cards */
-  @media (max-height: 820px) {
-    .hero {
-      padding: 14px 24px 16px;
-    }
-
-    .content {
-      gap: 10px;
-      padding-top: 10px;
-      padding-bottom: 10px;
-    }
-
-    #v-overview {
-      gap: 14px;
-      grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-    }
+  #v-overview {
+    grid-template-rows: none
   }
 }

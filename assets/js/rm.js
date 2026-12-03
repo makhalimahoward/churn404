@@ -979,6 +979,82 @@
     if (e.target.closest && e.target.closest("#v-reports")) rpRefresh();
   });
 
+  // ========== 6.5 Today tabs: one place for calls, account issues and my numbers ==========
+  function syncTodayTabs() {
+    const bar = document.getElementById("todayTabs");
+    if (!bar) return;
+    const on = document.querySelector("#nav a.on");
+    const view = on ? on.dataset.v : "";
+    bar.hidden = !["calls", "accounts", "numbers"].includes(view);
+    bar.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === view));
+    const ac = document.getElementById("acCount"), tac = document.getElementById("tabAcCount");
+    if (tac && ac) tac.textContent = ac.hidden ? "" : ac.textContent;
+  }
+  document.addEventListener("click", () => setTimeout(syncTodayTabs, 0));
+  document.addEventListener("DOMContentLoaded", syncTodayTabs);
+
+  // ========== 6.8 What customers are saying: charts from this branch's feedback ==========
+  async function loadVoiceCharts() {
+    const box = document.getElementById("voiceCharts");
+    if (!box) return;
+    try {
+      const d = await api("/api/rm/voice");
+      box.innerHTML = `<p class="vc-total">${d.total} conversations logged in this branch.</p>
+        <div class="vc-grid">
+          <div class="vc-card">${d.charts.trend}</div>
+          <div class="vc-card">${d.charts.influencer}</div>
+          <div class="vc-card">${d.charts.tags}</div>
+        </div>`;
+    } catch (e) {
+      box.innerHTML = `<p class="hint">Could not load the charts.</p>`;
+    }
+  }
+  document.addEventListener("click", (e) => {
+    if (e.target.closest && e.target.closest('[data-v="feedback"]')) setTimeout(loadVoiceCharts, 50);
+  });
+
+  // ========== 6.9 Feedback charts: view in a modal, print the ones you pick ==========
+  const VOICE_CHARTS = [["trend", "Conversations over time"], ["influencer", "Who advised the customer"], ["tags", "What customers raised"]];
+  async function openVoiceModal() {
+    let m = document.getElementById("voiceModal");
+    if (!m) {
+      m = document.createElement("div");
+      m.id = "voiceModal";
+      m.className = "vm-scrim";
+      m.hidden = true;
+      m.innerHTML = '<div class="vm-sheet" role="dialog" aria-modal="true" aria-label="Feedback charts"></div>';
+      m.addEventListener("click", (e) => {
+        if (e.target === m || e.target.closest("[data-vm-close]")) m.hidden = true;
+        if (e.target.closest("[data-vm-print]")) {
+          const picks = [...m.querySelectorAll(".vm-pick:checked")].map((x) => x.value);
+          if (!picks.length) return toast("Pick at least one chart");
+          window.open(`/api/rm/voice/report?charts=${picks.join(",")}`, "_blank");
+        }
+      });
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape") m.hidden = true; });
+      document.body.appendChild(m);
+    }
+    m.hidden = false;
+    const sheet = m.querySelector(".vm-sheet");
+    sheet.innerHTML = '<p class="hint">Loading…</p>';
+    try {
+      const d = await api("/api/rm/voice");
+      sheet.innerHTML = `
+        <div class="vm-head"><b style="font-weight:400">Feedback charts</b>
+          <button class="btn btn-ghost" type="button" data-vm-close>Close</button></div>
+        <p class="hint">${d.total} conversations logged in this branch. Tick the charts you want in the printed report.</p>
+        <div class="vm-picks">${VOICE_CHARTS.map(([k, l]) =>
+          `<label><input type="checkbox" class="vm-pick" value="${k}" checked> ${l}</label>`).join("")}</div>
+        <div class="vm-grid">${VOICE_CHARTS.map(([k]) => `<div class="vm-card">${d.charts[k]}</div>`).join("")}</div>
+        <div class="btns"><button class="btn" type="button" data-vm-print>Print selected charts (save as PDF)</button></div>`;
+    } catch (e) {
+      sheet.innerHTML = '<p class="hint">Could not load the charts.</p>';
+    }
+  }
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-voice-open]")) openVoiceModal();
+  });
+
   // ========== 7.0 Clicks ==========
   document.addEventListener("click", async (e) => {
     const sec = e.target.closest("#nav [data-v]");
@@ -993,6 +1069,10 @@
     }
     if (e.target.closest("[data-ct-reveal]")) return ctReveal();
 
+    const tab = e.target.closest("[data-tab]");
+    if (tab) return document.querySelector('#nav a[data-v="' + tab.dataset.tab + '"]').click();
+    if (e.target.closest("[data-open-numbers]")) return document.querySelector('#nav a[data-v="numbers"]').click();
+    if (e.target.closest("[data-back-today]")) return document.querySelector('#nav a[data-v="calls"]').click();
     const ct = e.target.closest("[data-ct-done]");
     if (ct) return markCampaignTask(ct.dataset.ctDone, ct.dataset.outcome);
 

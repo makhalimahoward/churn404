@@ -20,9 +20,9 @@
         <a data-v="followups"><i class="ri-bookmark-line"></i>Follow-ups<em id="fuCount" hidden></em></a>
         <a data-v="reports"><i class="ri-file-chart-line"></i>Reports</a>
         <a data-v="campaigns"><i class="ri-megaphone-line"></i>Campaigns<em id="ctCount" hidden></em></a>
-        <a data-v="accounts"><i class="ri-shield-user-line"></i>Accounts<em id="acCount" hidden></em></a>
+        <a data-v="accounts" class="nav-hidden"><i class="ri-shield-user-line"></i>Accounts<em id="acCount" hidden></em></a>
         <a data-v="feedback"><i class="ri-chat-quote-line"></i>Feedback</a>
-        <a data-v="numbers"><i class="ri-bar-chart-2-line"></i>Numbers</a>
+        <a data-v="numbers" class="nav-hidden"><i class="ri-bar-chart-2-line"></i>Numbers</a>
         <button id="theme" type="button" aria-label="Toggle dark mode"><i class="ri-moon-line"></i>Theme</button>
         <button id="logout" type="button" aria-label="Log out"><i class="ri-logout-box-r-line"></i>Log out</button>
     </nav>
@@ -51,6 +51,12 @@
         <p class="note" id="note" role="status"></p>
 
         <!-- Calls: today's list, and the call card beside it -->
+        <!-- Today: the day's contacts, account issues and my numbers, in one place -->
+        <nav class="tabs-today" id="todayTabs" aria-label="Today">
+            <button type="button" class="tab" data-tab="calls">Today's calls</button>
+            <button type="button" class="tab" data-tab="accounts">Account issues <em id="tabAcCount"></em></button>
+            <button type="button" class="tab" data-tab="numbers">My numbers</button>
+        </nav>
         <div class="body" id="v-calls">
             <section class="card list">
                 <div class="list-h"><b style="font-weight:400">Today's calls</b><span id="shown"></span></div>
@@ -114,6 +120,9 @@
         <!-- Feedback: what customers told the RMs in this branch -->
         <section class="card list" id="v-feedback" hidden>
             <div class="list-h"><b style="font-weight:400">What customers are saying</b><span id="fbShown"></span></div>
+            <div class="voice-charts" id="voiceOpen">
+                <button class="btn btn-ghost" type="button" data-voice-open>View charts and print</button>
+            </div>
             <div class="alerts" id="fbFilters" role="group" aria-label="Filter feedback"></div>
             <div class="rows scroll" id="fbRows"></div>
         </section>
@@ -121,6 +130,7 @@
         <!-- My numbers: this week -->
         <section class="card" id="v-numbers" hidden>
             <div class="list-h"><b style="font-weight:400">My numbers this week</b><span id="numFrom"></span></div>
+            <button class="btn btn-ghost" type="button" data-back-today>&larr; Back to today</button>
             <div class="tiles" id="numTiles"></div>
             <div class="list-h" style="margin-top:18px"><b style="font-weight:400">Why customers said they wanted to leave this week</b><span
                     id="numLost"></span></div>

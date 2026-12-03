@@ -8,6 +8,7 @@ import argparse, csv, datetime, io, json, os, re, sqlite3, time, urllib.request
 import hashlib
 from urllib.parse import unquote, parse_qsl, urlsplit
 from html import escape as _esc
+import charts
 
 # ===== CAMPAIGNS (merged from campaigns.py) =====
 camp_STATUSES = ("draft", "awaiting_approval", "approved", "sent", "closed")
@@ -480,7 +481,7 @@ def listing(t, limit):
 
 RM_ROLES = ("rm",)
 # An RM may only call these. Everything else under /api/ is bank-wide and answers them with 403.
-RM_OPEN = {"/api/rm/queue", "/api/rm/followups", "/api/rm/campaign-tasks", "/api/rm/report/activity", "/api/rm/feedback", "/api/rm/numbers", "/api/rm/report", "/api/settings",
+RM_OPEN = {"/api/rm/queue", "/api/rm/followups", "/api/rm/campaign-tasks", "/api/rm/report/activity", "/api/rm/voice", "/api/rm/feedback", "/api/rm/numbers", "/api/rm/report", "/api/settings",
            "/api/rm/assistant/status",
            "/api/agent/status"}
 RM_BY_ID = ("/api/customer/", "/api/trace/")    # allowed only for a customer in the RM's own branch
@@ -1517,7 +1518,13 @@ th,td{border-bottom:1px solid #d7deea;padding:6px;text-align:left;vertical-align
 button{padding:8px 14px;background:#0b559f;color:#fff;border:0;border-radius:6px;cursor:pointer}
 @media print{button{display:none}body{margin:12mm}}"""
 
-def rm_report_html(me, branch, period, start, end, rows):
+def _voice_block(voice):
+    if not voice:
+        return ""
+    return ("<h3>Customer voice</h3><div style=\"display:flex;gap:12px\">"
+            + voice["trend"] + voice["influencer"] + voice["tags"] + "</div>")
+
+def rm_report_html(me, branch, period, start, end, rows, voice=None):
     s = rm_report_summary(rows)
     rate = "–" if s["save_rate"] is None else f'{s["save_rate"]}%'
     lost = "".join(f"<li>{_esc(k)}: {v}</li>" for k, v in s["lost_reasons"].items()) or "<li>None recorded</li>"
@@ -1538,7 +1545,7 @@ def rm_report_html(me, branch, period, start, end, rows):
             f"<tr><td>{s['contacts']}</td><td>{s['customers']}</td><td>{s['saved']}</td><td>{s['said_leave']}</td>"
             f"<td>{s['follow_ups']}</td><td>{s['complaints']}</td><td>{rate}</td></tr></table>"
             f"<h3>Why customers said they wanted to leave</h3><ul>{lost}</ul>"
-            "<h3>Every outcome</h3><table><tr><th>Date</th><th>Time</th><th>Customer</th><th>Segment</th>"
+            + _voice_block(voice) + "<h3>Every outcome</h3><table><tr><th>Date</th><th>Time</th><th>Customer</th><th>Segment</th>"
             "<th>Staff</th><th>Action</th><th>Reason</th><th>Why leaving</th><th>Follow-up</th></tr>"
             f"{detail}</table>"
             "<p class=\"note\">'Said they wanted to leave' is what the RM recorded during a call. It is not a confirmed "
@@ -1808,8 +1815,20 @@ class H(BaseHTTPRequestHandler):
                     return self.send(200, rm_report_csv(rows).encode(), "text/csv",
                                      headers=[("Content-Disposition",
                                                f'attachment; filename="churn404-activity-{start}-{end}.csv"')])
-                page = rm_report_html(me, branch, q.get("period", "daily"), start, end, rows)
+                with db() as c:
+                    fb = [dict(r) for r in c.execute(
+                        "SELECT created_at, influencer, tags FROM feedback WHERE branch = ? "
+                        "AND substr(created_at, 1, 10) BETWEEN ? AND ?", (branch, start, end))]
+                page = rm_report_html(me, branch, q.get("period", "daily"), start, end, rows,
+                                      charts.voice_pack(fb)["charts"])
                 return self.send(200, page.encode(), "text/html; charset=utf-8")
+            if p == "/api/rm/voice":   # RM: charts of what customers said in this branch (counts only)
+                me = self.require(RM_ROLES)
+                if not me: return
+                with db() as c:
+                    rows = [dict(r) for r in c.execute(
+                        "SELECT created_at, influencer, tags FROM feedback WHERE branch = ?", (me["branch"],))]
+                return self.send(200, charts.voice_pack(rows))
             if p == "/api/rm/followups":
                 me = self.require(RM_ROLES)
                 if not me: return
