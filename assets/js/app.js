@@ -45,6 +45,10 @@ const VIEWS = {
     "Products",
     "Cross-sell opportunities across BancABC's real products.",
   ],
+  reports: [
+    "Reports",
+    "Choose a report and a period. View it here, download it as CSV, or print it. Revenue figures are estimates.",
+  ],
   voice: [
     "Customer voice",
     "What customers told relationship managers about who they compare us with, and who advises them.",
@@ -59,8 +63,8 @@ let view = "overview",
   AUD = null,
   AUD_BRANCH = "";
 const pct = (x) => (x == null ? "–" : x + "%");
-/* Revenue stays hidden until check_revenue.py passes on the real queue. Flip to true only after that. */
-const SHOW_REVENUE = false;
+/* Revenue is shown as an ESTIMATE (margin and fee assumptions in settings.json). check_revenue.py passed on the real queue. */
+const SHOW_REVENUE = true;
 const REV = (x) => (SHOW_REVENUE ? usd(x) : "not yet verified");
 const enc = encodeURIComponent;
 
@@ -136,7 +140,7 @@ function vOverview() {
       sub: "Save rate, closed cases",
       body: hbars([
         { k: "Saved", v: o.saved },
-        { k: "Lost", v: o.lost },
+        { k: "Said they wanted to leave", v: o.lost },
         { k: "Problem fixed", v: o.fixed },
         { k: "No response", v: o.no_response },
       ]),
@@ -266,7 +270,7 @@ function vProducts() {
 }
 
 /* ---- Customer voice: RM feedback, counts only ---- */
-function vVoice(f) {
+function vVoice(f, E) {
   const total = f.total || 0;
   const inf = f.by_influencer || {},
     tag = f.by_tag || {},
@@ -274,7 +278,18 @@ function vVoice(f) {
   const top = (o) => Object.entries(o).map(([k, v]) => ({ k, v }));
   const family = (inf["Family locally"] || 0) + (inf["Family abroad"] || 0);
   const share = total ? Math.round((100 * family) / total) + "%" : "–";
-  const topComp = Object.keys(comp)[0];
+  const altN = Object.values(comp).reduce((a, b) => a + b, 0);
+  const altTags = (f.comp_x_tag || {})["Alternative bank"] || {};
+  const rows = (E && E.rows) || [];
+  const voiceRow = (r) => `<div class="vo-row">
+    <div class="vo-top"><b>${esc(r.masked_id)}</b><span>${esc(r.segment)} · ${esc(String(r.created_at).slice(0, 10))} · ${esc(r.branch)} · ${esc(r.staff)}</span></div>
+    <div class="fbchips">${[
+      r.competitor && `<span class="fbchip comp">${esc(r.competitor)}</span>`,
+      r.influencer && `<span class="fbchip inf"><i class="ri-team-line"></i>${esc(r.influencer)}</span>`,
+      ...(r.tags || []).map((t) => `<span class="fbchip">${esc(t)}</span>`),
+    ].filter(Boolean).join("")}</div>
+    ${r.note ? `<p class="fbnote">${esc(r.note)}</p>` : ""}
+  </div>`;
   return `<div class="mk-grid">
     ${card({
       icon: "ri-chat-quote-line",
@@ -283,11 +298,11 @@ function vVoice(f) {
       sub: "From relationship manager calls. Masked IDs only.",
     })}
     ${card({
-      icon: "ri-sword-line",
-      title: "Who they compare us with",
-      big: esc(topComp || "–"),
-      sub: "Most mentioned competitor",
-      body: hbars(top(comp)),
+      icon: "ri-store-3-line",
+      title: "Found a better alternative",
+      big: n0(altN),
+      sub: "Customers who said another bank offers it better. No bank is named.",
+      body: hbars(top(altTags)),
     })}
     ${card({
       icon: "ri-user-heart-line",
@@ -313,10 +328,291 @@ function vVoice(f) {
       wide: true,
       body: hbars(top(tag)),
     })}
+    ${card({
+      icon: "ri-chat-quote-line",
+      title: "What customers said",
+      wide: true,
+      sub: `${n0(rows.length)} entries, newest first. Masked IDs only.`,
+      body: `<div class="vo-list">${rows.length ? rows.map(voiceRow).join("") : '<p class="mk-muted">Nothing logged yet.</p>'}</div>`,
+    })}
   </div>`;
 }
 
 /* ---- Leaving: why customers left, from RM feedback ---- */
+/* ---- Reports: pick a report and a period, view it, download CSV, print ---- */
+(() => {
+  const st = document.createElement("style");
+  st.textContent = `
+  .rp-bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:0 0 6px}
+  .rp-group{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .rp-label{font-size:12px;opacity:.65;margin-right:2px;text-transform:uppercase;letter-spacing:.04em}
+  .rp-pill{border:1px solid rgba(120,130,150,.35);background:rgba(255,255,255,.6);color:inherit;padding:8px 14px;border-radius:999px;font:inherit;font-size:13px;cursor:pointer;transition:background .15s}
+  .rp-pill:hover{background:rgba(255,255,255,.95)}
+  .rp-pill.on{background:#1c2f7a;border-color:#1c2f7a;color:#fff}
+  .rp-in{border:1px solid rgba(120,130,150,.35);background:rgba(255,255,255,.7);color:inherit;padding:7px 10px;border-radius:10px;font:inherit;font-size:13px}
+  .rp-actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  .rp-meta{font-size:13px;opacity:.8;margin:6px 0 14px}
+  .rp-wrap{overflow-x:auto}
+  .rp-wrap .mk-table{min-width:100%}
+  .rp-all td{font-weight:700;border-top:1px solid rgba(120,130,150,.35)}
+  .rp-loading,.rp-err{padding:40px 10px;text-align:center;opacity:.75}
+  .rp-loading i{display:inline-block;animation:rpspin 1s linear infinite;margin-right:6px}
+  @keyframes rpspin{to{transform:rotate(360deg)}}`;
+  document.head.appendChild(st);
+})();
+
+let RP = { kind: "summary", period: "monthly", anchor: "", start: "", end: "" },
+  RP_LAST = null,
+  RP_SEQ = 0;
+const RP_LABEL = {
+  summary: "Summary",
+  activity: "Activity",
+  silent: "Silent customers",
+  risk: "At risk and revenue",
+  work: "Staff work",
+};
+const RP_PERIODS = [
+  ["daily", "Day"],
+  ["weekly", "Week"],
+  ["monthly", "Month"],
+  ["quarterly", "Quarter"],
+  ["custom", "Custom"],
+];
+const RP_SNAPSHOT = ["silent", "risk"]; /* as-of snapshots: no period to pick */
+const rpQuery = () => {
+  const q = new URLSearchParams({ kind: RP.kind, period: RP.period });
+  for (const k of ["anchor", "start", "end"]) if (RP[k]) q.set(k, RP[k]);
+  return q.toString();
+};
+const rpFmt = (v) =>
+  typeof v === "number"
+    ? v.toLocaleString("en-GB", { maximumFractionDigits: 2 })
+    : String(v ?? "");
+const rpIsNum = (v) =>
+  typeof v === "number" || v === "" || /^[+-]?\d[\d,.]*%?$/.test(String(v));
+const rpNums = (s) =>
+  s.columns.map(
+    (_, i) => s.rows.length > 0 && s.rows.every((r) => rpIsNum(r[i])),
+  );
+const rpDate = (iso) =>
+  new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+const rpIcon = (t) => {
+  t = t.toLowerCase();
+  return t.startsWith("trend")
+    ? "ri-line-chart-line"
+    : t.includes("segment")
+      ? "ri-user-star-line"
+      : t.includes("currency")
+        ? "ri-exchange-dollar-line"
+        : t.includes("branch")
+          ? "ri-map-pin-line"
+          : t.includes("channel")
+            ? "ri-smartphone-line"
+            : t.includes("type")
+              ? "ri-list-check-2"
+              : t.includes("silent")
+                ? "ri-time-line"
+                : t.includes("flagged")
+                  ? "ri-alarm-warning-line"
+                  : t.includes("campaign")
+                    ? "ri-megaphone-line"
+                    : t.includes("staff")
+                      ? "ri-phone-line"
+                      : "ri-table-line";
+};
+function rpTable(s) {
+  if (!s.columns.length) return "";
+  const num = rpNums(s);
+  const th = s.columns
+    .map((c, i) => `<th${num[i] ? ' class="n"' : ""}>${esc(c)}</th>`)
+    .join("");
+  const body = s.rows.length
+    ? s.rows
+        .map(
+          (r) =>
+            `<tr${String(r[0]) === "All" ? ' class="rp-all"' : ""}>${r
+              .map(
+                (c, i) =>
+                  `<td${num[i] ? ' class="n"' : ""}>${esc(rpFmt(c))}</td>`,
+              )
+              .join("")}</tr>`,
+        )
+        .join("")
+    : `<tr><td colspan="${s.columns.length}"><span class="mk-muted">No data in this period.</span></td></tr>`;
+  const chart =
+    s.title.startsWith("Trend") && s.rows.length
+      ? hbars(
+          s.rows.map((r) => ({
+            k: r[0],
+            v: parseFloat(r[6]) || 0,
+            label: r[6] || "–",
+          })),
+          8,
+        )
+      : "";
+  return `${chart ? `<p class="mk-muted" style="margin:0 0 6px">Silent 90+ share of customers watched</p>${chart}<div style="height:12px"></div>` : ""}<div class="rp-wrap"><table class="mk-table"><tr>${th}</tr>${body}</table></div>`;
+}
+const rpCell = (R, part, label, col = 1) => {
+  const s = R.sections.find((x) => x.title.startsWith(part));
+  const r = s && s.rows.find((x) => String(x[0]).startsWith(label));
+  return r ? r[col] : null;
+};
+function rpKpis(R) {
+  if (R.kind !== "summary") return "";
+  const tx = rpCell(R, "Totals", "Customer transactions");
+  if (tx == null) return "";
+  const vs = (label) =>
+    `vs ${rpFmt(rpCell(R, "Totals", label, 2))} before ${rpCell(R, "Totals", label, 3) ? "(" + rpCell(R, "Totals", label, 3) + ")" : ""}`;
+  const risk = rpCell(R, "Today's flagged", "Estimated revenue at risk");
+  return [
+    card({
+      icon: "ri-exchange-funds-line",
+      title: "Customer transactions",
+      big: rpFmt(tx),
+      sub: vs("Customer transactions"),
+    }),
+    card({
+      icon: "ri-group-line",
+      title: "Active customers",
+      big: rpFmt(rpCell(R, "Totals", "Active customers")),
+      sub: vs("Active customers"),
+    }),
+    card({
+      icon: "ri-alarm-warning-line",
+      title: "Share flagged today",
+      big: esc(rpCell(R, "Today's flagged", "Share flagged") || "–"),
+      sub: "Save now plus Keep warm",
+      hot: true,
+    }),
+    card({
+      icon: "ri-money-dollar-circle-line",
+      title: "Revenue at risk, per year",
+      big: risk == null ? "–" : REV(risk),
+      sub: "Estimate, US dollars",
+    }),
+  ].join("");
+}
+function rpBar(R) {
+  const snap = RP_SNAPSHOT.includes(RP.kind);
+  const kinds = R.kinds
+    .map(
+      (k) =>
+        `<button type="button" class="rp-pill${k.id === RP.kind ? " on" : ""}" data-rp-kind="${esc(k.id)}" title="${esc(k.about)}">${esc(RP_LABEL[k.id] || k.title)}</button>`,
+    )
+    .join("");
+  const per = snap
+    ? ""
+    : `<div class="rp-group"><span class="rp-label">Period</span>${RP_PERIODS.map(
+        ([id, l]) =>
+          `<button type="button" class="rp-pill${id === RP.period ? " on" : ""}" data-rp-period="${id}">${l}</button>`,
+      ).join("")}${
+        RP.period === "custom"
+          ? `<input class="rp-in" type="date" data-rp-in="start" value="${esc(RP.start)}" max="${esc(R.asof)}" aria-label="From"><span class="rp-label">to</span><input class="rp-in" type="date" data-rp-in="end" value="${esc(RP.end)}" max="${esc(R.asof)}" aria-label="To">`
+          : RP.period === "monthly"
+            ? `<input class="rp-in" type="month" data-rp-in="month" value="${esc((RP.anchor || R.period.start).slice(0, 7))}" max="${esc(R.asof.slice(0, 7))}" aria-label="Month">`
+            : `<input class="rp-in" type="date" data-rp-in="anchor" value="${esc(RP.anchor || R.period.end)}" max="${esc(R.asof)}" aria-label="Date" title="${RP.period === "weekly" ? "Week ending on this date" : RP.period === "quarterly" ? "Any day in the quarter" : "Day"}">`
+      }</div>`;
+  const meta = snap
+    ? `Snapshot as of ${rpDate(R.asof)}. The system is replaying this date.`
+    : R.kind === "work"
+      ? `${rpDate(R.period.start)} to ${rpDate(R.period.end)} (${R.period.days} days)`
+      : `${rpDate(R.period.start)} to ${rpDate(R.period.end)} (${R.period.days} days), compared with ${rpDate(R.period.prev_start)} to ${rpDate(R.period.prev_end)}`;
+  return `<div class="rp-bar"><div class="rp-group"><span class="rp-label">Report</span>${kinds}</div>${per}<div class="rp-actions"><a class="mk-btn" href="/api/marketing/reports.csv?${rpQuery()}" download><i class="ri-download-2-line"></i>Download CSV</a><button class="mk-btn ghost" type="button" data-rp-print="1"><i class="ri-printer-line"></i>Print or save as PDF</button></div></div><p class="rp-meta"><b>${esc(R.title)}</b> · ${esc(meta)}</p>`;
+}
+async function vReports() {
+  const el = $("#view");
+  const my = ++RP_SEQ;
+  el.innerHTML = `<div class="rp-loading"><i class="ri-loader-4-line"></i> Building the report…</div>`;
+  let R;
+  try {
+    R = await api("/api/marketing/reports?" + rpQuery());
+  } catch (e) {
+    return my !== RP_SEQ
+      ? el.innerHTML
+      : `<div class="rp-err"><i class="ri-error-warning-line"></i><p>This report could not be built. Check the server window for the error, then try again.</p></div>`;
+  }
+  if (my !== RP_SEQ) return el.innerHTML;
+  RP_LAST = R;
+  const secs = R.sections
+    .map((s) =>
+      card({
+        icon: rpIcon(s.title),
+        title: esc(s.title),
+        wide: true,
+        sub: s.note ? esc(s.note) : "",
+        body: rpTable(s),
+      }),
+    )
+    .join("");
+  return `${rpBar(R)}<div class="mk-grid">${rpKpis(R)}${secs}</div>${R.notes.map((n) => note(esc(n))).join("")}`;
+}
+function rpPrint() {
+  const R = RP_LAST;
+  if (!R) return;
+  const w = window.open("", "_blank");
+  if (!w) return;
+  const secs = R.sections
+    .map((s) => {
+      const num = rpNums(s);
+      return `<h2>${esc(s.title)}</h2>${s.note ? `<p class="m">${esc(s.note)}</p>` : ""}${
+        s.columns.length
+          ? `<table><tr>${s.columns.map((c, i) => `<th${num[i] ? ' class="n"' : ""}>${esc(c)}</th>`).join("")}</tr>${s.rows
+              .map(
+                (r) =>
+                  `<tr>${r.map((c, i) => `<td${num[i] ? ' class="n"' : ""}>${esc(rpFmt(c))}</td>`).join("")}</tr>`,
+              )
+              .join("")}</table>`
+          : ""
+      }`;
+    })
+    .join("");
+  w.document
+    .write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(R.title)}</title><style>
+  body{font:13px/1.45 Arial,Helvetica,sans-serif;color:#1b2233;margin:28px}
+  h1{font-size:20px;margin:0 0 2px;color:#1c2f7a} h2{font-size:15px;margin:22px 0 6px}
+  .m{color:#5b6475;margin:0 0 6px} .top{color:#5b6475;margin:0 0 14px}
+  table{border-collapse:collapse;width:100%;margin-bottom:6px} th,td{border:1px solid #cfd5e3;padding:5px 8px;text-align:left}
+  th{background:#eef1f9} .n{text-align:right} .notes{margin-top:22px;color:#5b6475;font-size:12px}
+  @media print{body{margin:12mm}}
+  </style></head><body><h1>BancABC · Churn404 · ${esc(R.title)}</h1>
+  <p class="top">${esc(rpDate(R.period.start))} to ${esc(rpDate(R.period.end))} · as of ${esc(rpDate(R.asof))} · made ${esc(R.made)}</p>
+  ${secs}<div class="notes">${R.notes.map((n) => `<p>${esc(n)}</p>`).join("")}</div></body></html>`);
+  w.document.close();
+  w.focus();
+  setTimeout(() => w.print(), 300);
+}
+$("#view").addEventListener("click", (e) => {
+  const k = e.target.closest("[data-rp-kind]");
+  const p = e.target.closest("[data-rp-period]");
+  if (k) {
+    RP.kind = k.dataset.rpKind;
+    render();
+  } else if (p) {
+    RP.period = p.dataset.rpPeriod;
+    RP.anchor = "";
+    if (RP.period === "custom" && !(RP.start && RP.end) && RP_LAST) {
+      const d = new Date(RP_LAST.asof + "T00:00:00Z");
+      d.setUTCDate(d.getUTCDate() - 29);
+      RP.end = RP_LAST.asof;
+      RP.start = d.toISOString().slice(0, 10);
+    }
+    render();
+  } else if (e.target.closest("[data-rp-print]")) rpPrint();
+});
+$("#view").addEventListener("change", (e) => {
+  const i = e.target.closest("[data-rp-in]");
+  if (!i) return;
+  const f = i.dataset.rpIn;
+  if (f === "month") RP.anchor = i.value ? i.value + "-01" : "";
+  else RP[f] = i.value;
+  render();
+});
+
 function vLeaving() {
   const L = OV.leaving;
   const reasons = Object.entries(L.reasons).map(([k, v]) => ({ k, v }));
@@ -340,12 +636,12 @@ function vLeaving() {
   return `<div class="mk-grid">
     ${card({
       icon: "ri-door-open-line",
-      title: "Customers who left",
+      title: "Asked to leave",
       big: n0(L.total),
       sub: `${SHOW_REVENUE ? usd(L.revenue_lost_usd_est) + " revenue lost (est.)" : "Revenue not yet verified"}`,
       action: go("audiences", "See the lists"),
     })}
-    ${card({ icon: "ri-question-line", title: "Why they left", wide: true, body: hbars(reasons) })}
+    ${card({ icon: "ri-question-line", title: "Why they asked to leave", wide: true, body: hbars(reasons) })}
     ${card({
       icon: "ri-map-pin-line",
       title: "By branch",
@@ -375,13 +671,15 @@ async function render() {
         ? vOverview()
         : view === "audiences"
           ? await vAudiences()
-          : view === "products"
-            ? vProducts()
-            : view === "campaigns"
-              ? await vCampaigns()
-              : view === "voice"
-                ? vVoice(await api("/api/feedback/summary"))
-                : vLeaving();
+          : view === "reports"
+            ? await vReports()
+            : view === "products"
+              ? vProducts()
+              : view === "campaigns"
+                ? await vCampaigns()
+                : view === "voice"
+                  ? vVoice(...(await Promise.all([api("/api/feedback/summary"), api("/api/feedback/entries")])))
+                  : vLeaving();
   } catch (e) {
     el.innerHTML = OFFLINE;
   }
@@ -403,6 +701,7 @@ $("#kpis").addEventListener("click", (e) => {
 $("#view").addEventListener("click", (e) => {
   const g = e.target.closest("[data-go]");
   if (g) setView(g.dataset.go);
+  if (e.target.closest("[data-print]")) window.print();
 });
 $("#view").addEventListener("change", (e) => {
   if (e.target.id === "audBranch") {
@@ -438,6 +737,24 @@ function tiles() {
 }
 /* ---- Campaigns: draft, approval, send, control group, results ---- */
 let CAMP_SEL = null;
+/* ---- Campaign rows: let neu / neu-glass draw the card (camp-item has no background, border or shadow of its own) ---- */
+(() => {
+  const st = document.createElement("style");
+  st.textContent = `
+  .camp-list{padding:6px 14px 16px 6px;gap:12px}
+  .camp-item{appearance:none;width:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;gap:6px;
+    padding:14px 16px;text-align:left;font:inherit;color:var(--ink);cursor:pointer}
+  .camp-item:hover{transform:translateY(-1px)}
+  .camp-item.on{background-color:color-mix(in srgb,var(--glass-card) 40%,transparent);
+    background-image:linear-gradient(rgba(28,47,122,.08),rgba(28,47,122,.08));
+    border-color:rgba(28,47,122,.28)}
+  .camp-item:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+  .camp-item .camp-name{font-size:14px;font-weight:600;line-height:1.3}
+  .camp-item .camp-st[data-st="draft"],.camp-item .camp-st[data-st="closed"]{background:rgba(120,130,150,.16);color:inherit;opacity:.85}
+  .camp-item .camp-st[data-st="approved"]{background:rgba(28,47,122,.13);color:#1c2f7a}
+  .camp-item .camp-st[data-st="sent"]{background:rgba(10,122,61,.14);color:#0a7a3d}`;
+  document.head.appendChild(st);
+})();
 const STATUS_LABEL = {
   draft: "Draft",
   awaiting_approval: "Awaiting approval",
@@ -499,9 +816,9 @@ async function vCampaigns() {
         .map(
           (
             c,
-          ) => `<button class="camp-row neu neu-card neu-glass${sel && sel.id === c.id ? " on" : ""}" type="button" data-camp-sel="${c.id}">
+          ) => `<button class="camp-item neu neu-card neu-glass${sel && sel.id === c.id ? " on" : ""}" type="button" data-camp-sel="${c.id}">
         <span class="camp-name">${esc(c.name)}</span>
-        <span class="camp-st">${STATUS_LABEL[c.status] || esc(c.status)}</span>
+        <span class="camp-st" data-st="${esc(c.status)}">${STATUS_LABEL[c.status] || esc(c.status)}</span>
         <span class="mk-muted">${esc(c.audience_kind)}${c.branch ? " · " + esc(c.branch) : ""}${c.product ? " · " + esc(c.product) : ""} · ${c.control_pct}% control</span>
       </button>`,
         )
@@ -529,7 +846,7 @@ async function vCampaigns() {
       <p class="mk-sub">Status: ${STATUS_LABEL[sel.status]} · Created by ${esc(sel.created_by)} · Approved by ${esc(sel.approved_by || "not yet")}</p>
       ${res}
       <h4 class="sect">History</h4>
-      ${sel.log.map((l) => `<p class="mk-muted">${esc(l.at)} · ${esc(l.actor)} · ${esc(l.to_status.replace("_", " "))}</p>`).join("")}`;
+      ${sel.log.map((l) => `<p class="mk-muted">${esc(l.at)} · ${esc(l.actor)} · ${esc(l.to_status.replace("_", " "))}${l.note && l.note !== "created" ? " · " + esc(l.note) : ""}</p>`).join("")}`;
   }
   return `<div class="camp-wrap">
       ${form}

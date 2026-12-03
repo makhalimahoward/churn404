@@ -1055,3 +1055,250 @@ html[data-theme="dark"] .modal-tabs button.on {
     min-height: 0;
     overflow-y: auto;
 }
+
+/* ----- Campaign calls: one compact card per customer ----- */
+.ct {
+    padding: 12px 16px;
+    margin-bottom: 10px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--page);
+}
+
+.ct-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+}
+
+.ct-top b {
+    font-size: 14.5px;
+}
+
+.ct-act {
+    margin-left: auto;
+    font-size: 12.5px;
+    color: var(--navy);
+}
+
+.ct-script {
+    margin: 6px 0 10px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--muted);
+}
+
+.ct .btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 0;
+}
+
+.ct .btn,
+.ct .btn.go {
+    width: auto;
+    margin: 0;
+    padding: 7px 14px;
+    font-size: 12.5px;
+}
+
+.ct-done {
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+/* ----- Campaigns tab scrolls inside its card ----- */
+#v-campaigns:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+#v-campaigns .rows {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+/* RM page: fit the screen, banner full size, list scrolls inside its card */
+@media (min-width: 901px) {
+
+    html:has(#v-campaigns),
+    body:has(#v-campaigns) {
+        overflow: hidden;
+    }
+
+    .content:has(#v-campaigns) {
+        height: 100vh;
+        height: 100dvh;
+        box-sizing: border-box;
+        padding-bottom: 16px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .content:has(#v-campaigns)>.hero,
+    .content:has(#v-campaigns)>.note {
+        flex: none;
+    }
+
+    .content:has(#v-campaigns)>.view:not([hidden]) {
+        flex: 1 1 0;
+        min-height: 0;
+        height: auto;
+    }
+}
+
+/* ----- Campaign customer side panel ----- */
+.ct-top[data-ct-open] {
+    cursor: pointer;
+}
+
+.ct-top[data-ct-open]:hover b {
+    text-decoration: underline;
+}
+
+.ct-drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 90;
+    width: min(400px, 100%);
+    padding: 20px;
+    overflow-y: auto;
+    background: var(--card);
+    color: var(--ink);
+    border-left: 1px solid var(--line);
+    box-shadow: -18px 0 40px -20px rgba(8, 20, 40, .5);
+}
+
+.ct-drawer[hidden] {
+    display: none;
+}
+
+.ct-dh {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+}
+
+.ct-dh h2 {
+    margin: 0;
+    font-size: 18px;
+}
+
+.ct-dh .modal-x {
+    margin-left: auto;
+}
+
+.ct-drawer textarea {
+    width: 100%;
+    margin: 8px 0 12px;
+}
+
+.ct-drawer .btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 8px 0;
+}
+
+.ct-drawer .btn {
+    width: auto;
+    text-decoration: none;
+    padding: 8px 14px;
+    font-size: 13px;
+}
+
+/* My numbers: tiles sit on a light card, so use dark text */
+#numTiles {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+
+#numTiles .tile {
+    background: var(--page);
+    border: 1px solid var(--line);
+    color: var(--ink);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+#numTiles .tile:hover {
+    background: var(--page);
+    transform: none;
+}
+
+#numTiles .tile .ic {
+    background: var(--navy);
+    color: #fff;
+}
+
+#numTiles .tile b {
+    font-size: 22px;
+}
+
+#numTiles .tile span:not(.ic) {
+    color: var(--muted);
+    font-size: 12.5px;
+}
+
+/* Reports: compact layout, buttons side by side */
+#v-reports .rp-controls {
+    align-items: center;
+    gap: 18px;
+    margin: 16px 0 18px;
+}
+
+#v-reports .rp-controls label {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--ink);
+}
+
+#v-reports .sel {
+    width: 230px;
+}
+
+#v-reports .btns {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+#v-reports .btns .btn {
+    flex: 0 0 auto;
+    width: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 18px;
+    border-radius: 999px;
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+#v-reports .hint {
+    margin-top: 14px;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+#v-reports .sel {
+    width: 180px;
+}
+
+#v-reports .sel select {
+    width: 100%;
+    box-sizing: border-box;
+}

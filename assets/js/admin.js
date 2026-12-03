@@ -94,6 +94,10 @@
       "Audit log",
       "Every sign-in and access change, kept and never edited.",
     ],
+    campaigns: [
+      "Campaign approvals",
+      "Check the wording, then approve or send back. Customer details never appear here.",
+    ],
   };
   function show(v) {
     document
@@ -104,6 +108,7 @@
       .forEach((el) => (el.hidden = el.id !== "v-" + v));
     [$("#h1").textContent, $("#sub").textContent] = TITLES[v];
     if (v === "audit") loadAudit().catch((e) => say(e.message));
+    if (v === "campaigns") refreshCamp().catch((e) => say(e.message));
   }
   document.addEventListener("click", (e) => {
     const go = e.target.closest("[data-v], [data-go]");
@@ -165,6 +170,17 @@
         `${o.pending} access request${o.pending > 1 ? "s" : ""} waiting`,
         "Approve or reject them",
         "requests",
+      ]);
+    const campWait = CAMP.filter(
+      (c) => c.status === "awaiting_approval",
+    ).length;
+    if (campWait)
+      items.push([
+        "high",
+        "ri-megaphone-line",
+        `${campWait} campaign${campWait > 1 ? "s" : ""} waiting for approval`,
+        "Check the wording, then approve or send back",
+        "campaigns",
       ]);
     if (o.failed_24h >= 5)
       items.push([
@@ -289,6 +305,127 @@
       </div></article>`;
   }
 
+  // ========== 5.5 Campaigns: read the wording, then approve or send back ==========
+  // Counts only: this page never shows which customers a campaign reaches.
+  let CAMP = [];
+  const CAMP_ST = {
+    draft: ["Draft", ""],
+    awaiting_approval: ["Awaiting approval", "warn"],
+    approved: ["Approved", "good"],
+    sent: ["Sent", "good"],
+    closed: ["Closed", ""],
+  };
+  const AUD = {
+    save: "Save now",
+    warm: "Keep warm",
+    grow: "Grow",
+    leave: "Leave alone",
+  };
+  function campCard(c) {
+    const [stLabel, stCls] = CAMP_ST[c.status] || [c.status, ""];
+    const draft = String(c.message_text).includes("[DRAFT WORDING]");
+    const ctrl =
+      c.audience_size != null
+        ? Math.round((c.audience_size * c.control_pct) / 100)
+        : null;
+    const meta = [
+      AUD[c.audience_kind] || c.audience_kind,
+      c.branch || "All branches",
+      c.product || "No product, message only",
+      `${c.control_pct}% control group`,
+    ]
+      .map(esc)
+      .join(" · ");
+    const hist = (c.log || [])
+      .map(
+        (l) =>
+          `<li>${esc(when(l.at))} · ${esc(l.actor)} · ${esc(String(l.to_status || "").replace("_", " "))}${l.note && l.note !== "created" ? " · " + esc(l.note) : ""}</li>`,
+      )
+      .join("");
+    const acts =
+      c.status !== "awaiting_approval"
+        ? ""
+        : c.can_approve
+          ? `<div class="cmp-acts">
+               <button class="btn btn-amber" type="button" data-camp="approve" data-id="${c.id}"><i class="ri-check-line"></i>Approve</button>
+               <button class="btn btn-ghost" type="button" data-camp="askback" data-id="${c.id}">Send back</button>
+             </div>
+             <div class="cmp-back" hidden>
+               <label>Why are you sending it back?
+                 <textarea rows="2" maxlength="300" placeholder="For example: wording not yet approved by Compliance"></textarea>
+               </label>
+               <div class="cmp-acts"><button class="btn btn-ghost" type="button" data-camp="return" data-id="${c.id}">Send back to Marketing</button></div>
+             </div>`
+          : `<p class="hint">You created this campaign, so another administrator must approve it.</p>`;
+    return `<article class="cmp neu neu-card neu-glass" data-cid="${c.id}">
+      <div class="cmp-top"><b>${esc(c.name)}</b><span class="chip ${stCls}">${esc(stLabel)}</span></div>
+      <small>${meta}</small>
+      <small>Made by ${esc(c.created_by)} · ${esc(when(c.created_at))}${c.approved_by ? " · approved by " + esc(c.approved_by) : ""}</small>
+      <blockquote class="cmp-msg"><small>Wording: ${esc(c.message_label)}</small>${esc(c.message_text)}</blockquote>
+      ${draft ? `<p class="cmp-warn"><i class="ri-error-warning-line"></i>This wording is a placeholder. Compliance has not approved the final text yet.</p>` : ""}
+      ${c.audience_size != null ? `<small>Reaches ${esc(c.audience_size)} customers today${ctrl != null ? `, of whom about ${esc(ctrl)} are held back as the control group and get no message` : ""}.</small>` : ""}
+      ${acts}
+      <details class="cmp-hist"><summary>History</summary><ul class="cmp-log">${hist}</ul></details>
+    </article>`;
+  }
+  async function refreshCamp() {
+    CAMP = (await api("/api/admin/campaigns")).campaigns;
+    renderCamp();
+    attention(OV);
+  }
+  function renderCamp() {
+    const wait = CAMP.filter((c) => c.status === "awaiting_approval"),
+      done = CAMP.filter((c) => c.status !== "awaiting_approval");
+    $("#campCount").textContent = wait.length;
+    $("#campPending").innerHTML = wait.length
+      ? wait.map(campCard).join("")
+      : `<p class="empty">No campaigns are waiting for approval.</p>`;
+    $("#campDone").innerHTML = done.length
+      ? done.map(campCard).join("")
+      : `<p class="empty">Nothing decided yet.</p>`;
+    const nav = $("#navCamp");
+    nav.hidden = !wait.length;
+    nav.textContent = wait.length;
+  }
+  document.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-camp]");
+    if (!btn) return;
+    const card = btn.closest("[data-cid]"),
+      id = Number(btn.dataset.id),
+      name = card.querySelector(".cmp-top b").textContent;
+    if (btn.dataset.camp === "askback") {
+      const box = card.querySelector(".cmp-back");
+      box.hidden = !box.hidden;
+      if (!box.hidden) box.querySelector("textarea").focus();
+      return;
+    }
+    let body = {},
+      msg = `${name} approved. Marketing can now send it. Recorded in the audit log.`;
+    if (btn.dataset.camp === "approve") {
+      if (
+        !confirm(`Approve "${name}"? Marketing will then be able to send it.`)
+      )
+        return;
+    } else {
+      const note = card.querySelector(".cmp-back textarea").value.trim();
+      if (!note)
+        return say("Say why you are sending it back, so Marketing can fix it.");
+      body = { note };
+      msg = `${name} sent back to Marketing. Recorded in the audit log.`;
+    }
+    btn.disabled = true;
+    say("Saving…", true);
+    try {
+      await api(`/api/marketing/campaigns/${id}/${btn.dataset.camp}`, body);
+      say(msg, true);
+      await load();
+      if (!$("#v-audit").hidden) await loadAudit();
+    } catch (err) {
+      say(err.message);
+      btn.disabled = false;
+    }
+  });
+
   // ========== 6.0 Team ==========
   function teamRow(u, online, dormant) {
     const self = u.id === ME.id,
@@ -321,12 +458,15 @@
 
   // ========== 7.0 Load everything ==========
   async function load() {
-    const [o, waiting, team] = await Promise.all([
+    const [o, waiting, team, camp] = await Promise.all([
       api("/api/admin/overview"),
       api("/api/admin/users?status=pending"),
       api("/api/admin/users?status=team"),
+      api("/api/admin/campaigns").catch(() => ({ campaigns: [] })),
     ]);
     OV = o;
+    CAMP = camp.campaigns;
+    renderCamp();
     tiles(o);
     attention(o);
     nudgeUpdate(o);

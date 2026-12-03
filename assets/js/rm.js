@@ -55,7 +55,7 @@
 
   // Outcomes an RM can save. Each maps to a reason the server already accepts
   // What the customer said, recorded next to the outcome. Feeds the Customer Voice page
-  const FB_COMP = ["NMB", "CBZ", "Stanbic", "FBC", "EcoCash", "Other"];
+  const FB_COMP = ["Alternative bank"];
   const FB_INF = [
     "Self",
     "Family locally",
@@ -167,6 +167,7 @@
     feedback: "#v-feedback",
     numbers: "#v-numbers",
     campaigns: "#v-campaigns",
+    reports: "#v-reports",
   };
 
   function show(name) {
@@ -647,9 +648,10 @@
     const badge = $("#fuCount");
     badge.textContent = due;
     badge.hidden = due === 0;
-    $("#fuShown").textContent = `${d.rows.length} booked, ${due} due`;
-    $("#fuRows").innerHTML = d.rows.length
-      ? d.rows
+    const fuList = d.rows.slice(0, limit);
+    $("#fuShown").textContent = `${d.rows.length} booked, ${due} due${d.rows.length > limit ? `, showing ${limit} a day` : ""}`;
+    $("#fuRows").innerHTML = fuList.length
+      ? fuList
           .map((r) => {
             const t = T[r.type] || T.leave;
             return `<button class="row" data-id="${esc(r.masked_id)}">
@@ -725,7 +727,7 @@
     box.innerHTML = `<div class="fbm-card" role="dialog" aria-label="Log what the customer said">
       <div class="fbm-h"><b>What did ${esc(current.masked_id)} say?</b>
         <button type="button" id="fbClose" aria-label="Close"><i class="ri-close-line"></i></button></div>
-      <p class="fbm-l">Bank they mention</p><div class="alerts" id="fbComp">${fbChips("comp", FB_COMP, false)}</div>
+      <p class="fbm-l">Found an alternative bank that offers it better?</p><div class="alerts" id="fbComp">${fbChips("comp", FB_COMP, false)}</div>
       <p class="fbm-l">Who influenced them</p><div class="alerts" id="fbInf">${fbChips("inf", FB_INF, false)}</div>
       <p class="fbm-l">Topics</p><div class="alerts" id="fbTag">${fbChips("tag", FB_TAG, true)}</div>
       <textarea class="field" id="fbText" rows="2" maxlength="300" placeholder="In their words (optional)"></textarea>
@@ -799,7 +801,9 @@
     const list = flagged.filter(
       (r) => accF === "all" || accIssues(r).includes(accF),
     );
-    $("#acShown").textContent = `${list.length} of ${flagged.length} flagged`;
+    const accAll = list.length;
+    list.length = Math.min(list.length, limit);
+    $("#acShown").textContent = `${accAll} of ${flagged.length} flagged${accAll > limit ? `, first ${limit} today` : ""}`;
     const badge = $("#acCount");
     badge.textContent = flagged.length;
     badge.hidden = flagged.length === 0;
@@ -866,23 +870,24 @@
   ];
   async function loadCampaignTasks() {
     const d = await api("/api/rm/campaign-tasks");
+    ctData = d.rows;
     const open = d.rows.filter((r) => r.status === "open").length;
     const badge = $("#ctCount");
     badge.textContent = open;
     badge.hidden = open === 0;
-    $("#ctShown").textContent = `${open} open, ${d.rows.length - open} done`;
-    $("#ctRows").innerHTML = d.rows.length
-      ? d.rows
+    const ctList = d.rows.slice(0, limit);
+    $("#ctShown").textContent = `${open} open, ${d.rows.length - open} done${d.rows.length > limit ? `, showing ${limit} a day` : ""}`;
+    $("#ctRows").innerHTML = ctList.length
+      ? ctList
           .map(
             (r) => `
-          <div class="row">
-            <div><b>${esc(r.masked_id)}</b> <span class="muted">${esc(r.campaign)}</span></div>
-            <div class="muted">${esc(r.action)}</div>
-            <div class="muted">${esc(r.script)}</div>
+          <div class="ct">
+            <div class="ct-top" data-ct-open="${r.id}" title="Open customer"><b>${esc(r.masked_id)}</b><span class="chip grow">${esc(r.campaign)}</span><span class="ct-act">${esc(r.action)}</span></div>
+            <p class="ct-script">${esc(r.script)}</p>
             ${
               r.status === "open"
-                ? `<div class="btns">${CT_OUTCOMES.map((o) => `<button class="btn btn-ghost" type="button" data-ct-done="${r.id}" data-outcome="${esc(o)}">${esc(o)}</button>`).join("")}</div>`
-                : `<div class="muted">Done: ${esc(r.outcome)}</div>`
+                ? `<div class="btns">${CT_OUTCOMES.map((o, i) => `<button class="btn ${i === 0 ? "go" : "ghost"}" type="button" data-ct-done="${r.id}" data-outcome="${esc(o)}">${esc(o)}</button>`).join("")}</div>`
+                : `<p class="ct-done"><i class="ri-check-line"></i> Done: ${esc(r.outcome)}</p>`
             }
           </div>`,
           )
@@ -898,13 +903,95 @@
     const j = await res.json().catch(() => ({}));
     if (!res.ok) return toast(j.error || "Could not save");
     toast("Saved");
+    ctClose();
     loadCampaignTasks();
   }
+
+  // Side panel for one campaign customer: text them (or call), then record the outcome
+  let ctData = [];
+  let ctPanel = null;
+  function ctClose() {
+    if (ctPanel) ctPanel.hidden = true;
+  }
+  function ctOpen(id) {
+    const r = ctData.find((x) => String(x.id) === String(id));
+    if (!r) return;
+    if (!ctPanel) {
+      ctPanel = document.createElement("aside");
+      ctPanel.className = "ct-drawer";
+      document.body.appendChild(ctPanel);
+    }
+    ctPanel.dataset.mid = r.masked_id;
+    ctPanel.innerHTML = `
+      <div class="ct-dh"><h2>${esc(r.masked_id)}</h2><span class="chip grow">${esc(r.campaign)}</span>
+        <button class="modal-x" type="button" data-ct-close aria-label="Close"><i class="ri-close-line"></i></button></div>
+      <p class="hint">Reach them the way they prefer. A text is often easier than a call.</p>
+      <p class="sec"><i class="ri-chat-quote-line"></i>What to say</p>
+      <textarea class="field" id="ctMsg" rows="5" maxlength="400">${esc(r.script)}</textarea>
+      <div class="btns two">
+        <button class="btn ghost" type="button" data-ct-copy><i class="ri-file-copy-line"></i>Copy wording</button>
+        <button class="btn ghost" type="button" data-ct-reveal><i class="ri-eye-line"></i>Show contact</button>
+      </div>
+      <div class="contact" id="ctContact"></div>
+      ${
+        r.status === "open"
+          ? `<div class="foot"><i class="ri-bookmark-line"></i>How did it go?</div>
+             <div class="btns">${CT_OUTCOMES.map((o, i) => `<button class="btn ${i === 0 ? "go" : "ghost"}" type="button" data-ct-done="${r.id}" data-outcome="${esc(o)}">${esc(o)}</button>`).join("")}</div>`
+          : `<p class="ct-done"><i class="ri-check-line"></i> Done: ${esc(r.outcome)}</p>`
+      }`;
+    ctPanel.hidden = false;
+  }
+  async function ctReveal() {
+    try {
+      const c = await api("/api/rm/reveal", { masked_id: ctPanel.dataset.mid });
+      const tel = String(c.mobile_number || "").replace(/[^\d+]/g, "");
+      const msg = encodeURIComponent($("#ctMsg").value);
+      $("#ctContact").innerHTML =
+        `<div class="contact-card"><b>${esc(c.legal_name)}</b><br>${esc(c.mobile_number)}</div>
+         <div class="btns two"><a class="btn go" href="sms:${tel}?body=${msg}"><i class="ri-message-3-line"></i>Open in Messages</a>
+         <a class="btn ghost" href="tel:${tel}"><i class="ri-phone-line"></i>Call</a></div>
+         <p class="hint">Shown and recorded in the audit log.</p>`;
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  // ========== 8.0 Reports: this branch's activity, CSV or printable page ==========
+  function rpUrl(format) {
+    const p = $("#rpPeriod").value;
+    let q = `period=${p}&format=${format}`;
+    if (p === "custom") q += `&from=${$("#rpFrom").value}&to=${$("#rpTo").value}`;
+    return `/api/rm/report/activity?${q}`;
+  }
+  function rpRefresh() {
+    const custom = $("#rpPeriod").value === "custom";
+    $("#rpCustom").hidden = !custom;
+    $("#rpCustomTo").hidden = !custom;
+    const missing = custom && (!$("#rpFrom").value || !$("#rpTo").value);
+    $("#rpStatus").textContent = missing ? "Choose both dates" : "";
+    $("#rpCsv").href = missing ? "#" : rpUrl("csv");
+    $("#rpPdf").href = missing ? "#" : rpUrl("html");
+  }
+  document.addEventListener("click", (e) => {
+    if (e.target.closest && e.target.closest('[data-v="reports"]')) setTimeout(rpRefresh, 0);
+  });
+  document.addEventListener("change", (e) => {
+    if (e.target.closest && e.target.closest("#v-reports")) rpRefresh();
+  });
 
   // ========== 7.0 Clicks ==========
   document.addEventListener("click", async (e) => {
     const sec = e.target.closest("#nav [data-v]");
     if (sec) return show(sec.dataset.v);
+
+    const cto = e.target.closest("[data-ct-open]");
+    if (cto) return ctOpen(cto.dataset.ctOpen);
+    if (e.target.closest("[data-ct-close]")) return ctClose();
+    if (e.target.closest("[data-ct-copy]")) {
+      await navigator.clipboard.writeText($("#ctMsg").value);
+      return toast("Wording copied");
+    }
+    if (e.target.closest("[data-ct-reveal]")) return ctReveal();
 
     const ct = e.target.closest("[data-ct-done]");
     if (ct) return markCampaignTask(ct.dataset.ctDone, ct.dataset.outcome);

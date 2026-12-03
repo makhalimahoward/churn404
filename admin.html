@@ -17,6 +17,7 @@
         <div class="logo" title="BancABC"><img src="/assets/images/logo-two-mark.png" alt="BancABC"></div>
         <a data-v="overview" class="on"><i class="ri-dashboard-3-line"></i>Overview</a>
         <a data-v="requests"><i class="ri-user-add-line"></i>Requests<em id="navPending" hidden></em></a>
+        <a data-v="campaigns"><i class="ri-megaphone-line"></i>Campaigns<em id="navCamp" hidden></em></a>
         <a data-v="team"><i class="ri-team-line"></i>Team</a>
         <a data-v="audit"><i class="ri-file-shield-2-line"></i>Audit log</a>
         <a data-v="settings"><i class="ri-settings-3-line"></i>Settings</a>
@@ -83,6 +84,22 @@
             <p class="hint">Give each person the least access they need. Relationship Managers see their branch's calls;
                 Marketing sees the bank-wide picture. Nobody can request IT Administrator.</p>
             <div id="pending"></div>
+        </section>
+
+        <!-- ========== 4.5 Campaign approvals ========== -->
+        <section class="view card" id="v-campaigns" hidden>
+            <header>
+                <h2><i class="ri-megaphone-line"></i>Campaigns waiting for approval</h2><span class="count"
+                    id="campCount">0</span>
+            </header>
+            <p class="hint">Marketing prepares campaigns and you approve them. You see the wording and how many
+                customers
+                it reaches, never who they are. You cannot approve a campaign you created.</p>
+            <div class="cmp-scroll">
+                <div id="campPending"></div>
+                <h3 class="cmp-h">Already decided</h3>
+                <div id="campDone"></div>
+            </div>
         </section>
 
         <!-- ========== 5.0 Team ========== -->

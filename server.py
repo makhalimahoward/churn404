@@ -2,11 +2,12 @@
 Staff actions and case states are saved in a local SQLite database (output/churn404.db).
 
 Run:  python server.py [--out output] [--port 8000]   then open http://127.0.0.1:8000
-Binds to 127.0.0.1 only: nothing leaves this computer. Standard library only.
+Binds to 127.0.0.1 only: nothing leaves this computer. Standard library only (pandas is used for the period reports).
 """
 import argparse, csv, datetime, io, json, os, re, sqlite3, time, urllib.request
 import hashlib
-from urllib.parse import unquote
+from urllib.parse import unquote, parse_qsl, urlsplit
+from html import escape as _esc
 
 # ===== CAMPAIGNS (merged from campaigns.py) =====
 camp_STATUSES = ("draft", "awaiting_approval", "approved", "sent", "closed")
@@ -112,7 +113,7 @@ def camp_freeze(c, cid, row, eligible):
                   (cid, mid, camp_group_of(row["seed"], mid, row["control_pct"])))
 
 
-def camp_transition(c, cid, actor, step, now=None, eligible=None):
+def camp_transition(c, cid, actor, step, now=None, eligible=None, note=""):
     """Move a campaign one step along: submit, return, approve, send, close. Each step is checked and logged."""
     now = now or camp_now()
     row = c.execute("SELECT * FROM campaigns WHERE id=?", (cid,)).fetchone()
@@ -133,7 +134,7 @@ def camp_transition(c, cid, actor, step, now=None, eligible=None):
     if step == "approve":
         c.execute("UPDATE campaigns SET approved_by=? WHERE id=?", (actor, cid))
     c.execute("UPDATE campaigns SET status=?, updated_at=? WHERE id=?", (to, now, cid))
-    camp_log(c, cid, actor, frm, to, "", now)
+    camp_log(c, cid, actor, frm, to, note, now)
     return to
 
 
@@ -315,7 +316,8 @@ KEEP_OPEN_REASONS = ["Needs another call", "Waiting on customer", "Raised a comp
 LEFT_REASON = "Customer asked to leave"
 COMPLAINT_REASON = "Raised a complaint"
 # Customer feedback: what the RM heard. Lists kept short so the Customer Voice page stays readable
-FEEDBACK_COMPETITORS = ["NMB", "CBZ", "Stanbic", "FBC", "EcoCash", "Other"]
+# No bank is ever named. The RM only records that the customer found an alternative bank that offers it better.
+FEEDBACK_COMPETITORS = ["Alternative bank"]
 FEEDBACK_INFLUENCERS = ["Self", "Family locally", "Family abroad", "Employer", "Friend"]
 FEEDBACK_TAGS = ["Fees", "Service", "App", "Remittances", "Branch distance"]
 # When a customer asks to leave, the RM also records why. Kept at the front of the note, so no new column
@@ -435,6 +437,8 @@ with db() as c:
         c.execute("ALTER TABLE feedback ADD COLUMN note TEXT NOT NULL DEFAULT ''")
     except sqlite3.OperationalError:
         pass   # column already there
+    # Old rows may carry a bank name. Replace it with the neutral label so no bank is shown anywhere.
+    c.execute("UPDATE feedback SET competitor='Alternative bank' WHERE competitor!='' AND competitor!='Alternative bank'")
 
 def cases_map():
     with db() as c:
@@ -476,7 +480,7 @@ def listing(t, limit):
 
 RM_ROLES = ("rm",)
 # An RM may only call these. Everything else under /api/ is bank-wide and answers them with 403.
-RM_OPEN = {"/api/rm/queue", "/api/rm/followups", "/api/rm/campaign-tasks", "/api/rm/feedback", "/api/rm/numbers", "/api/rm/report", "/api/settings",
+RM_OPEN = {"/api/rm/queue", "/api/rm/followups", "/api/rm/campaign-tasks", "/api/rm/report/activity", "/api/rm/feedback", "/api/rm/numbers", "/api/rm/report", "/api/settings",
            "/api/rm/assistant/status",
            "/api/agent/status"}
 RM_BY_ID = ("/api/customer/", "/api/trace/")    # allowed only for a customer in the RM's own branch
@@ -753,6 +757,18 @@ def feedback_summary():
             "note": "Age bands need date of birth, which is not in the queue yet."}
 
 
+def feedback_entries():
+    """Every logged feedback line, newest first, for the Marketing HoD. Masked IDs only, never names."""
+    with db() as c:
+        rows = [dict(r) for r in c.execute(
+            "SELECT id, masked_id, created_at, staff, branch, competitor, influencer, tags, note "
+            "FROM feedback ORDER BY id DESC LIMIT 500")]
+    for r in rows:
+        r["tags"] = [t for t in r["tags"].split(",") if t]
+        r["segment"] = (BY_ID.get(r["masked_id"]) or {}).get("segment", "")
+    return {"rows": rows}
+
+
 # ---- Marketing HoD: bank-wide, counts only. Audience files carry masked IDs, never names. ----
 # The real BancABC products. Nothing outside this list is ever shown to Marketing.
 REAL_PRODUCTS = ["Savings", "Current (Gold)", "Fixed Deposit", "Student", "Multi-Currency Visa", "Visa Travel",
@@ -903,6 +919,358 @@ def marketing_overview():
             "leaving": {"total": o["lost"], "revenue_lost_usd_est": o["revenue_lost_usd_est"], "reasons": dict(sorted(reasons.items(), key=lambda kv: -kv[1])),
                         "by_branch": lost_by_branch, "reason_order": LOST_REASONS + ["Not recorded"]},
             "estimate_note": "Revenue figures are estimates. Save rate = saved / (saved + lost) among closed cases."}
+
+
+def marketing_report():
+    """Counts only, no money. At-risk rate = (Save now + Keep warm) / customers watched, per segment, currency and branch.
+    This is the model's prediction for the as-of date, not recorded churn."""
+    def tab(key, empty):
+        d = {}
+        for r in Q:
+            x = d.setdefault(r.get(key) or empty, {"customers": 0, "save": 0, "warm": 0, "s30": 0, "s60": 0, "s90": 0})
+            x["customers"] += 1
+            if r["type"] in ("save", "warm"):
+                x[r["type"]] += 1
+                a = _alert(r)
+                if a in ("30", "60", "90"):
+                    x["s" + a] += 1
+        out = [{"name": k, **v, "at_risk": v["save"] + v["warm"],
+                "at_risk_pct": round(100 * (v["save"] + v["warm"]) / v["customers"], 1) if v["customers"] else None}
+               for k, v in d.items()]
+        return sorted(out, key=lambda x: -x["customers"])
+    types = {t: len(BY_TYPE[t]) for t in TYPES}
+    risk = types["save"] + types["warm"]
+    return {"asof": META.get("asof"), "label": META.get("label"), "customers": len(Q), "by_type": types,
+            "at_risk": risk, "at_risk_pct": round(100 * risk / len(Q), 1) if Q else None,
+            "alerts": {a: sum(1 for r in Q if _alert(r) == a and r["type"] in ("save", "warm")) for a in ("30", "60", "90")},
+            "segments": tab("segment", "Unknown"), "currencies": tab("native_currency", "Unknown"),
+            "branches": tab("home_branch", "Unassigned"),
+            "note": "Counts only. At-risk means Save now or Keep warm: the model's prediction as of the date shown, not recorded churn."}
+
+
+def marketing_report_csv():
+    rep = marketing_report()
+    buf = io.StringIO(); w = csv.writer(buf)
+    w.writerow(["Churn404 summary report"]); w.writerow(["As of", rep["asof"] or ""]); w.writerow(["Made on", TODAY()])
+    w.writerow(["Customers watched", rep["customers"]]); w.writerow(["At risk (Save now + Keep warm)", rep["at_risk"]])
+    w.writerow(["Silent 30 / 60 / 90 days (at risk)", " / ".join(str(rep["alerts"][a]) for a in ("30", "60", "90"))])
+    w.writerow([rep["note"]]); w.writerow([])
+    w.writerow(["Group", "Name", "Customers", "Save now", "Keep warm", "At risk", "At-risk %", "Silent 30", "Silent 60", "Silent 90"])
+    for g, k in (("Segment", "segments"), ("Currency", "currencies"), ("Branch", "branches")):
+        for x in rep[k]:
+            w.writerow([g, x["name"], x["customers"], x["save"], x["warm"], x["at_risk"], x["at_risk_pct"], x["s30"], x["s60"], x["s90"]])
+    return buf.getvalue()
+
+
+# ===== REPORTS (merged from reports.py) =====
+# Period reports for Marketing. Counts, rates and ESTIMATED revenue only. Reads output/activity.csv
+# (built once by tools/build_activity.py: anonymous codes, no amounts) plus the queue and the action tables.
+# pandas is needed for the activity reports only; the rest of the server stays standard library.
+try:
+    import pandas as pd
+except ImportError:
+    pd = None
+RPT_KINDS = [
+    {"id": "summary", "title": "Management summary", "about": "Key figures for the period, at a glance"},
+    {"id": "activity", "title": "Customer activity", "about": "Transactions and active customers by type, currency, channel, branch and segment"},
+    {"id": "silent", "title": "Silent customers (30/60/90) and trend", "about": "Who has gone quiet, by segment, currency and branch, with a 7-month trend"},
+    {"id": "risk", "title": "At-risk customers and revenue", "about": "Save now and Keep warm by segment, currency and branch, with estimated revenue at risk"},
+    {"id": "work", "title": "Staff work and campaigns", "about": "Calls made, outcomes recorded and campaign results"},
+]
+RPT_PERIODS = ["daily", "weekly", "monthly", "quarterly", "custom"]
+rpt_cache = {"key": None, "df": None}
+
+
+# ---------- helpers ----------
+def rpt_num(x, d=0.0):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return d
+
+
+def rpt_chg(a, b):
+    return "" if not b else f"{(a - b) / b * 100:+.1f}%"
+
+
+def rpt_pct(a, b):
+    return "" if not b else f"{100 * a / b:.1f}%"
+
+
+def rpt_d(ts):
+    return pd.Timestamp(ts).strftime("%Y-%m-%d")
+
+
+def rpt_assumptions():
+    rv = CFG.get("revenue", {})
+    return float(rv.get("margin_pct", 2.0)), float(rv.get("monthly_fee_usd", 1.0))
+
+
+def rpt_activity():
+    """Customer-initiated rows only (service fees are not customer activity), sorted by date."""
+    p = OUT / "activity.csv"
+    if not p.exists():
+        return None
+    key = (str(p), p.stat().st_mtime)
+    if rpt_cache["key"] != key:
+        df = pd.read_csv(p, parse_dates=["date"], low_memory=False)
+        df = df[df["type"].astype(str).str.upper().str.strip() != "SERVICE FEE"]
+        for c in df.columns:
+            if df[c].dtype == object:
+                df[c] = df[c].astype("category")
+        rpt_cache["df"] = df.sort_values("date", kind="stable").reset_index(drop=True)
+        rpt_cache["key"] = key
+    return rpt_cache["df"]
+
+
+def rpt_period(kind, anchor, start, end, asof):
+    if kind == "custom" and start and end:
+        s, e = pd.Timestamp(start), pd.Timestamp(end)
+        if s > e:
+            s, e = e, s
+    else:
+        a = pd.Timestamp(anchor) if anchor else None
+        if kind == "daily":
+            a = a or asof
+            s = e = a
+        elif kind == "weekly":
+            a = a or asof
+            e, s = a, a - pd.Timedelta(days=6)
+        elif kind == "monthly":
+            a = a or (asof.replace(day=1) - pd.Timedelta(days=1))
+            s = a.replace(day=1)
+            e = s + pd.offsets.MonthEnd(0)
+        else:  # quarterly
+            a = a or ((asof.replace(month=(asof.month - 1) // 3 * 3 + 1, day=1)) - pd.Timedelta(days=1))
+            s = a.replace(month=(a.month - 1) // 3 * 3 + 1, day=1)
+            e = s + pd.offsets.QuarterEnd(0)
+    e = min(e, asof)                     # the demo never looks past the replay date
+    s = min(s, e)
+    n = (e - s).days + 1
+    pe = s - pd.Timedelta(days=1)
+    ps = pe - pd.Timedelta(days=n - 1)
+    return s, e, ps, pe, n
+
+
+# ---------- activity ----------
+def rpt_slice(df, s, e):
+    return df[(df["date"] >= s) & (df["date"] <= e)]
+
+
+def rpt_by(df, dfp, col, label):
+    if col not in df:
+        return None
+    a = df.groupby(col, observed=True).agg(tx=("customer", "size"), cu=("customer", "nunique"))
+    b = dfp.groupby(col, observed=True).size().rename("ptx")
+    t = a.join(b, how="left").fillna(0).sort_values("tx", ascending=False)
+    rows = [[str(i), int(r.tx), int(r.cu), int(r.ptx), rpt_chg(r.tx, r.ptx)] for i, r in t.iterrows()]
+    return {"title": f"By {label}", "columns": [label.capitalize(), "Transactions", "Active customers",
+                                                "Previous period", "Change"], "rows": rows}
+
+
+def rpt_activity_sections(df, s, e, ps, pe, full=True):
+    cur, prev = rpt_slice(df, s, e), rpt_slice(df, ps, pe)
+    tot = {"title": "Totals", "columns": ["Measure", "This period", "Previous period", "Change"], "rows": [
+        ["Customer transactions", len(cur), len(prev), rpt_chg(len(cur), len(prev))],
+        ["Active customers", cur["customer"].nunique(), prev["customer"].nunique(),
+         rpt_chg(cur["customer"].nunique(), prev["customer"].nunique())],
+        ["Active accounts", cur["account"].nunique(), prev["account"].nunique(),
+         rpt_chg(cur["account"].nunique(), prev["account"].nunique())],
+    ]}
+    out = [tot]
+    if full:
+        for col, label in (("type", "transaction type"), ("currency", "currency"), ("channel", "channel"),
+                           ("branch", "branch"), ("segment", "segment")):
+            sec = rpt_by(cur, prev, col, label)
+            if sec:
+                out.append(sec)
+    return out
+
+
+# ---------- silent customers ----------
+def rpt_last_rows(df, T):
+    i = df["date"].searchsorted(T, side="right")
+    return df.iloc[:i].drop_duplicates("customer", keep="last")
+
+
+def rpt_silent_counts(last, T, window=180):
+    days = (T - last["date"]).dt.days
+    m = days <= window
+    base, d = last[m], days[m]
+    return base, d, [int((d >= n).sum()) for n in (30, 60, 90)]
+
+
+def rpt_silent_sections(df, asof):
+    out = []
+    trend = []
+    for k in range(6, -1, -1):
+        m = asof.replace(day=1) - pd.DateOffset(months=k)
+        T = min(m + pd.offsets.MonthEnd(0), asof)
+        base, d, (a, b, c) = rpt_silent_counts(rpt_last_rows(df, T), T)
+        trend.append([m.strftime("%b %Y"), rpt_d(T), len(base), a, b, c, rpt_pct(c, len(base))])
+    out.append({"title": "Trend: silent customers at each month end",
+                "note": "Base = customers with a transaction in the 180 days up to that date. "
+                        "30+/60+/90+ = no customer transaction for at least that many days. "
+                        "Counts are cumulative (90+ is also in 60+ and 30+).",
+                "columns": ["Month", "As of", "Customers watched", "Silent 30+", "Silent 60+", "Silent 90+",
+                            "Silent 90+ share"], "rows": trend})
+    base, d, tot = rpt_silent_counts(rpt_last_rows(df, asof), asof)
+    base = base.assign(_d=d.values)
+    for col, label in (("segment", "Segment"), ("native_currency", "Currency"), ("branch", "Branch")):
+        if col not in base:
+            continue
+        rows = []
+        for k, g in base.groupby(col, observed=True):
+            rows.append([str(k), len(g), int((g["_d"] >= 30).sum()), int((g["_d"] >= 60).sum()),
+                         int((g["_d"] >= 90).sum()), rpt_pct(int((g["_d"] >= 90).sum()), len(g))])
+        rows.sort(key=lambda r: -r[1])
+        rows.append(["All", len(base), *tot, rpt_pct(tot[2], len(base))])
+        out.append({"title": f"Silent customers by {label.lower()} as of {rpt_d(asof)}",
+                    "columns": [label, "Customers watched", "Silent 30+", "Silent 60+", "Silent 90+",
+                                "Silent 90+ share"], "rows": rows})
+    return out
+
+
+# ---------- at risk + estimated revenue (from the queue) ----------
+def rpt_snap(Q, alert, key, empty, label):
+    d = {}
+    for r in Q:
+        x = d.setdefault(r.get(key) or empty, dict(n=0, save=0, warm=0, s30=0, s60=0, s90=0, arpu=0.0, rr=0.0))
+        x["n"] += 1
+        x["arpu"] += rpt_num(r.get("revenue_pm_usd"))
+        if r.get("type") in ("save", "warm"):
+            x[r["type"]] += 1
+            x["rr"] += rpt_num(r.get("est_annual_revenue_usd"))
+            a = alert(r)
+            if a in ("30", "60", "90"):
+                x["s" + a] += 1
+
+    def row(k, v):
+        risk = v["save"] + v["warm"]
+        return [k, v["n"], v["save"], v["warm"], risk, rpt_pct(risk, v["n"]),
+                round(v["arpu"] / v["n"], 2) if v["n"] else 0, round(v["rr"]), v["s30"], v["s60"], v["s90"]]
+
+    rows = sorted((row(k, v) for k, v in d.items()), key=lambda r: -r[7])
+    tot = {k: sum(v[k] for v in d.values()) for k in ("n", "save", "warm", "s30", "s60", "s90", "arpu", "rr")}
+    rows.append(row("All", tot))
+    return {"title": f"By {label.lower()}",
+            "columns": [label, "Customers", "Save now", "Keep warm", "At risk", "Share flagged",
+                        "Avg revenue / customer / month (USD, est.)", "Revenue at risk / year (USD, est.)",
+                        "Silent 30", "Silent 60", "Silent 90"], "rows": rows}
+
+
+# ---------- staff work ----------
+def rpt_work_sections(db, s, e):
+    out, note = [], ""
+    try:
+        with db() as c:
+            q = "SELECT type, action, outcome, COUNT(*) FROM actions {w} GROUP BY type, action, outcome ORDER BY 4 DESC"
+            rows = c.execute(q.format(w="WHERE substr(created_at,1,10) BETWEEN ? AND ?"), (rpt_d(s), rpt_d(e))).fetchall()
+            if not rows:
+                rows = c.execute(q.format(w="")).fetchall()
+                note = "No staff actions are dated inside this period, so all recorded actions are shown."
+            out.append({"title": "Staff actions and outcomes", "note": note,
+                        "columns": ["Customer type", "Action", "Outcome", "Count"],
+                        "rows": [list(r) for r in rows]})
+            q = ("SELECT cp.name, ct.outcome, COUNT(*) FROM campaign_tasks ct JOIN campaigns cp ON cp.id=ct.campaign_id "
+                 "WHERE ct.status != 'open' {w} GROUP BY cp.name, ct.outcome ORDER BY 1, 3 DESC")
+            rows = c.execute(q.format(w="AND substr(ct.done_at,1,10) BETWEEN ? AND ?"), (rpt_d(s), rpt_d(e))).fetchall()
+            n2 = ""
+            if not rows:
+                rows = c.execute(q.format(w="")).fetchall()
+                n2 = "No campaign calls are dated inside this period, so all completed campaign calls are shown."
+            out.append({"title": "Campaign calls by outcome", "note": n2,
+                        "columns": ["Campaign", "Outcome", "Count"], "rows": [list(r) for r in rows]})
+    except Exception as ex:  # keep the page alive if a table is missing
+        out.append({"title": "Staff work", "note": f"Could not read the action records: {ex}", "columns": [], "rows": []})
+    return out
+
+
+# ---------- main entry ----------
+def rpt_build(params):
+    if pd is None:
+        return {"kind": "summary", "title": "Reports", "asof": "", "made": TODAY(), "period": {"type": "", "start": "", "end": "", "days": 0, "prev_start": "", "prev_end": ""},
+                "notes": [], "kinds": RPT_KINDS, "periods": RPT_PERIODS,
+                "sections": [{"title": "pandas is not installed", "columns": [], "rows": [],
+                              "note": "Reports need pandas. Run: pip install pandas   then restart the server."}]}
+    kind = params.get("kind", "summary")
+    if kind not in {k["id"] for k in RPT_KINDS}:
+        kind = "summary"
+    per = params.get("period", "monthly")
+    per = per if per in RPT_PERIODS else "monthly"
+    asof = pd.Timestamp(META.get("asof") or rpt_d(pd.Timestamp.today()))
+    s, e, ps, pe, n = rpt_period(per, params.get("anchor"), params.get("start"), params.get("end"), asof)
+    title = next(k["title"] for k in RPT_KINDS if k["id"] == kind)
+    margin, fee = rpt_assumptions()
+    notes = [
+        "Quiet means no customer transaction for the stated number of days. It does not mean the customer left the bank.",
+        f"Revenue figures are ESTIMATES, not bank accounts: {margin:g}% margin on the customer's balance plus "
+        f"USD {fee:g} per product per month. The supplied balances look computer-generated, so treat the dollar "
+        "amounts as illustrative; the comparisons between groups are what matter.",
+        f"The system is replaying {rpt_d(asof)}. Periods end on or before that date.",
+    ]
+    rep = {"kind": kind, "title": title, "asof": rpt_d(asof), "made": TODAY(),
+           "period": {"type": per, "start": rpt_d(s), "end": rpt_d(e), "days": n, "prev_start": rpt_d(ps), "prev_end": rpt_d(pe)},
+           "notes": notes, "sections": [], "kinds": RPT_KINDS, "periods": RPT_PERIODS}
+    df = rpt_activity()
+    need_df = kind in ("summary", "activity", "silent")
+    if need_df and df is None:
+        rep["sections"].append({"title": "Activity data not built yet", "columns": [], "rows": [],
+                                "note": "Run: python3 tools/build_activity.py   (one time, about a minute)."})
+        df = None
+    S = rep["sections"]
+    if kind == "summary":
+        if df is not None:
+            S += rpt_activity_sections(df, s, e, ps, pe, full=False)
+            base, d, tot = rpt_silent_counts(rpt_last_rows(df, e), e)
+            S.append({"title": f"Silent customers as of {rpt_d(e)}", "columns": ["Measure", "Customers"], "rows": [
+                ["Customers watched (active in the last 180 days)", len(base)], ["Silent 30+ days", tot[0]],
+                ["Silent 60+ days", tot[1]], ["Silent 90+ days", tot[2]]]})
+        risk = [r for r in Q if r.get("type") in ("save", "warm")]
+        S.append({"title": f"Today's flagged customers (model view as of {rpt_d(asof)})",
+                  "columns": ["Measure", "Value"], "rows": [
+                      ["Customers scored", len(Q)],
+                      ["Save now", sum(1 for r in Q if r.get("type") == "save")],
+                      ["Keep warm", sum(1 for r in Q if r.get("type") == "warm")],
+                      ["Share flagged", rpt_pct(len(risk), len(Q))],
+                      ["Estimated revenue at risk per year (USD)", round(sum(rpt_num(r.get("est_annual_revenue_usd")) for r in risk))],
+                      ["Estimated average revenue per customer per month (USD)",
+                       round(sum(rpt_num(r.get("revenue_pm_usd")) for r in Q) / len(Q), 2) if Q else 0]]})
+    elif kind == "activity" and df is not None:
+        S += rpt_activity_sections(df, s, e, ps, pe)
+    elif kind == "silent" and df is not None:
+        S += rpt_silent_sections(df, asof)
+        rep["notes"].append("Every customer in this file has a capped history, so silence rises late in the year "
+                            "mostly because histories end, not because behaviour changed.")
+    elif kind == "risk":
+        for key, empty, label in (("segment", "Unknown", "Segment"), ("native_currency", "Unknown", "Currency"),
+                                  ("home_branch", "Unassigned", "Branch")):
+            S.append(rpt_snap(Q, _alert, key, empty, label))
+        rep["notes"].append("At risk = Save now plus Keep warm: the model's view as of the replay date, not recorded churn.")
+    elif kind == "work":
+        S += rpt_work_sections(db, s, e)
+    return rep
+
+
+def rpt_csv(rep):
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow([f"Churn404 report: {rep['title']}"])
+    p = rep["period"]
+    w.writerow(["Period", f"{p['start']} to {p['end']}", f"({p['days']} days)"])
+    w.writerow(["As of", rep["asof"], "Made on", rep["made"]])
+    for n in rep["notes"]:
+        w.writerow(["Note", n])
+    for sec in rep["sections"]:
+        w.writerow([])
+        w.writerow([sec["title"]])
+        if sec.get("note"):
+            w.writerow([sec["note"]])
+        if sec["columns"]:
+            w.writerow(sec["columns"])
+        for r in sec["rows"]:
+            w.writerow(r)
+    return buf.getvalue()
 
 
 def marketing_products():
@@ -1079,6 +1447,104 @@ def admin_health():
         "session_hours": accounts.SESSION_HOURS, "bound_to": "127.0.0.1 (this laptop only)",
     }
 
+# ===== RM ACTIVITY REPORT (daily, weekly, monthly, quarterly, custom) =====
+RPT_COLS = ["date", "time", "branch", "masked_id", "segment", "staff", "action", "reason", "lost_reason",
+            "follow_up_date", "outcome"]
+
+def rm_report_bounds(period, frm="", to=""):
+    day = datetime.date.fromisoformat(TODAY())
+    if period == "daily":
+        start = day
+    elif period == "weekly":
+        start = day - datetime.timedelta(days=day.weekday())
+    elif period == "monthly":
+        start = day.replace(day=1)
+    elif period == "quarterly":
+        start = day.replace(month=((day.month - 1) // 3) * 3 + 1, day=1)
+    elif period == "custom":
+        try:
+            start, day = datetime.date.fromisoformat(frm), datetime.date.fromisoformat(to)
+        except ValueError:
+            raise ValueError("choose a valid from and to date")
+        if start > day:
+            raise ValueError("the from date must be before the to date")
+    else:
+        raise ValueError("unknown period")
+    return start.isoformat(), day.isoformat()
+
+def rm_report_rows(c, branch, start, end):
+    rows = []
+    for a in c.execute("SELECT * FROM actions WHERE substr(created_at, 1, 10) BETWEEN ? AND ? ORDER BY created_at",
+                       (start, end)).fetchall():
+        a = dict(a)
+        r = BY_ID.get(a["masked_id"]) or {}
+        if r.get("home_branch") != branch:
+            continue
+        a["branch"] = branch
+        a["segment"] = r.get("segment", "")
+        rows.append(a)
+    return rows
+
+def rm_report_summary(rows):
+    saved = sum(1 for a in rows if a.get("reason") == "Customer confirmed they are staying")
+    left = [a for a in rows if a.get("reason") == LEFT_REASON]
+    lost = {}
+    for a in left:
+        k = a.get("lost_reason") or "Not recorded"
+        lost[k] = lost.get(k, 0) + 1
+    closed = saved + len(left)
+    return {"contacts": len(rows), "customers": len({a["masked_id"] for a in rows}), "saved": saved,
+            "said_leave": len(left), "lost_reasons": lost,
+            "follow_ups": sum(1 for a in rows if a.get("follow_up_date")),
+            "complaints": sum(1 for a in rows if a.get("reason") == COMPLAINT_REASON),
+            "save_rate": round(100 * saved / closed) if closed else None}
+
+def rm_report_csv(rows):
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(RPT_COLS)
+    for a in rows:
+        ts = a.get("created_at") or ""
+        w.writerow([ts[:10], ts[11:19], a["branch"], a["masked_id"], a["segment"], a.get("staff", ""),
+                    a.get("action", ""), a.get("reason") or "", a.get("lost_reason") or "",
+                    a.get("follow_up_date") or "", a.get("outcome") or ""])
+    return buf.getvalue()
+
+RPT_CSS = """body{font-family:Arial,sans-serif;color:#0f2746;margin:28px}h1{font-size:20px;margin:0}
+.meta{color:#5a6b85;font-size:13px;margin:4px 0 18px}table{border-collapse:collapse;width:100%;font-size:12px;margin-bottom:18px}
+th,td{border-bottom:1px solid #d7deea;padding:6px;text-align:left;vertical-align:top}th{background:#eef3fa}
+.kpi td{font-size:15px;font-weight:bold}.note{font-size:12px;color:#5a6b85}
+button{padding:8px 14px;background:#0b559f;color:#fff;border:0;border-radius:6px;cursor:pointer}
+@media print{button{display:none}body{margin:12mm}}"""
+
+def rm_report_html(me, branch, period, start, end, rows):
+    s = rm_report_summary(rows)
+    rate = "–" if s["save_rate"] is None else f'{s["save_rate"]}%'
+    lost = "".join(f"<li>{_esc(k)}: {v}</li>" for k, v in s["lost_reasons"].items()) or "<li>None recorded</li>"
+    detail = "".join(
+        "<tr>" + "".join(f"<td>{_esc(str(x))}</td>" for x in [
+            (a.get("created_at") or "")[:10], (a.get("created_at") or "")[11:19], a["masked_id"],
+            a["segment"], a.get("staff", ""), a.get("action", ""), a.get("reason") or "",
+            a.get("lost_reason") or "", a.get("follow_up_date") or ""]) + "</tr>"
+        for a in rows) or "<tr><td colspan=9>No outcomes in this period.</td></tr>"
+    return (f'<!doctype html><html><head><meta charset="utf-8"><title>Churn404 activity report</title>'
+            f"<style>{RPT_CSS}</style></head><body>"
+            '<button onclick="window.print()">Print or save as PDF</button>'
+            f"<h1>Activity report: {_esc(branch)}</h1>"
+            f'<div class="meta">{_esc(period.title())}: {start} to {end} &middot; Prepared for '
+            f'{_esc(me.get("name", ""))} &middot; Masked IDs only</div>'
+            "<table class=\"kpi\"><tr><th>Contacts</th><th>Customers reached</th><th>Confirmed staying</th>"
+            "<th>Said they wanted to leave</th><th>Follow-ups booked</th><th>Complaints</th><th>Save rate</th></tr>"
+            f"<tr><td>{s['contacts']}</td><td>{s['customers']}</td><td>{s['saved']}</td><td>{s['said_leave']}</td>"
+            f"<td>{s['follow_ups']}</td><td>{s['complaints']}</td><td>{rate}</td></tr></table>"
+            f"<h3>Why customers said they wanted to leave</h3><ul>{lost}</ul>"
+            "<h3>Every outcome</h3><table><tr><th>Date</th><th>Time</th><th>Customer</th><th>Segment</th>"
+            "<th>Staff</th><th>Action</th><th>Reason</th><th>Why leaving</th><th>Follow-up</th></tr>"
+            f"{detail}</table>"
+            "<p class=\"note\">'Said they wanted to leave' is what the RM recorded during a call. It is not a confirmed "
+            "closure. Save rate is saved divided by saved plus said-they-wanted-to-leave, closed calls only. "
+            "At-risk figures are model predictions, not recorded churn.</p></body></html>")
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
@@ -1194,6 +1660,21 @@ class H(BaseHTTPRequestHandler):
                 if p == "/api/admin/settings": return self.send(200, settings_view())
                 if p == "/api/admin/access-matrix": return self.send(200, {"rows": ACCESS_MATRIX})
                 if p == "/api/admin/privacy": return self.send(200, privacy_view())
+                if p == "/api/admin/campaigns":   # IT admin: submitted campaigns and their wording. Counts only, no customer IDs.
+                    with db() as c:
+                        rows = [dict(r) for r in c.execute(
+                            "SELECT * FROM campaigns WHERE status != 'draft' ORDER BY (status='awaiting_approval') DESC, id DESC")]
+                        for r in rows:
+                            r["log"] = [dict(x) for x in c.execute(
+                                "SELECT at, actor, from_status, to_status, note FROM campaign_log WHERE campaign_id=? ORDER BY id",
+                                (r["id"],))]
+                            m_ = camp_MESSAGES.get(r["message_key"], {})
+                            r["message_label"], r["message_text"] = m_.get("label", r["message_key"]), m_.get("text", "")
+                            r["audience_size"] = (len(mk_pick(r["audience_kind"], r["branch"], r["product"]) or [])
+                                                  if r["status"] in ("awaiting_approval", "approved") else None)
+                            r["can_approve"] = r["status"] == "awaiting_approval" and r["created_by"] != me["username"]
+                            r.pop("seed", None)
+                    return self.send(200, {"campaigns": rows})
                 if p == "/api/admin/users":
                     with db() as c:
                         return self.send(200, {"users": accounts.list_users(c, qs.get("status", ["pending"])[0])})
@@ -1223,6 +1704,10 @@ class H(BaseHTTPRequestHandler):
                     by_id = next((x for x in RM_BY_ID if p.startswith(x)), None)
                     if not by_id or not in_branch(me, p.rsplit("/", 1)[1]):
                         return self.rm_denied(me, p)
+            if p == "/api/feedback/entries":   # Marketing only: the typed feedback lines, masked IDs only
+                me = self.require(("marketing",))
+                if not me: return
+                return self.send(200, feedback_entries())
             if p == "/api/feedback/summary":   # Marketing only: aggregate customer voice, no customer rows
                 me = self.require(("marketing",))
                 if not me: return
@@ -1231,6 +1716,22 @@ class H(BaseHTTPRequestHandler):
                 me = self.require(("marketing",))
                 if not me: return
                 return self.send(200, {**marketing_overview(), "products": marketing_products()})
+            if p in ("/api/marketing/report", "/api/marketing/report.csv"):   # Marketing only: counts by segment, currency, branch
+                me = self.require(("marketing",))
+                if not me: return
+                if p.endswith(".csv"):
+                    return self.send(200, marketing_report_csv().encode("utf-8-sig"), "text/csv",
+                                     headers=[("Content-Disposition", f'attachment; filename="churn404-summary-{TODAY()}.csv"')])
+                return self.send(200, marketing_report())
+            if p in ("/api/marketing/reports", "/api/marketing/reports.csv"):   # Marketing only: period reports
+                me = self.require(("marketing",))
+                if not me: return
+                rep = rpt_build({k: v[0] for k, v in qs.items()})
+                if p.endswith(".csv"):
+                    self.log(me["username"], "report_export", rep["kind"], f"Marketing report {rep['title']}, {rep['period']['start']} to {rep['period']['end']}")
+                    return self.send(200, rpt_csv(rep).encode("utf-8-sig"), "text/csv",
+                                     headers=[("Content-Disposition", f'attachment; filename="churn404-{rep["kind"]}-{rep["period"]["type"]}-{TODAY()}.csv"')])
+                return self.send(200, rep)
             if p == "/api/marketing/campaigns":   # Marketing only: campaigns, their steps and the approved messages
                 me = self.require(("marketing",))
                 if not me: return
@@ -1238,7 +1739,7 @@ class H(BaseHTTPRequestHandler):
                     rows = [dict(r) for r in c.execute("SELECT * FROM campaigns ORDER BY id DESC")]
                     for r in rows:
                         r["log"] = [dict(x) for x in c.execute(
-                            "SELECT at, actor, from_status, to_status FROM campaign_log WHERE campaign_id=? ORDER BY id",
+                            "SELECT at, actor, from_status, to_status, note FROM campaign_log WHERE campaign_id=? ORDER BY id",
                             (r["id"],))]
                 return self.send(200, {"campaigns": rows, "messages": camp_MESSAGES})
             cm_ = re.fullmatch(r"/api/marketing/campaigns/(\d+)/(results|list\.csv)", p)
@@ -1292,6 +1793,23 @@ class H(BaseHTTPRequestHandler):
                 with db() as c:
                     rows = camp_rm_tasks(c, me.get("branch", ""))
                 return self.send(200, {"rows": rows, "outcomes": list(camp_RM_OUTCOMES)})
+            if p == "/api/rm/report/activity":   # RM: this branch's activity, CSV or printable page
+                me = self.require(RM_ROLES)
+                if not me: return
+                q = dict(parse_qsl(urlsplit(self.path).query))
+                try:
+                    start, end = rm_report_bounds(q.get("period", "daily"), q.get("from", ""), q.get("to", ""))
+                except ValueError as e:
+                    return self.send(400, {"error": str(e)})
+                branch = me.get("branch", "")
+                with db() as c:
+                    rows = rm_report_rows(c, branch, start, end)
+                if q.get("format") == "csv":
+                    return self.send(200, rm_report_csv(rows).encode(), "text/csv",
+                                     headers=[("Content-Disposition",
+                                               f'attachment; filename="churn404-activity-{start}-{end}.csv"')])
+                page = rm_report_html(me, branch, q.get("period", "daily"), start, end, rows)
+                return self.send(200, page.encode(), "text/html; charset=utf-8")
             if p == "/api/rm/followups":
                 me = self.require(RM_ROLES)
                 if not me: return
@@ -1394,8 +1912,12 @@ class H(BaseHTTPRequestHandler):
                 if not m: return self.send(404, {"error": "not found"})
                 if m.group(2) == "approve" and me["role"] != "it_admin":
                     return self.send(403, {"error": "Approval is done by the IT administrator"})
-                if m.group(2) not in (None, "approve") and me["role"] != "marketing":
+                if m.group(2) not in (None, "approve") and me["role"] != "marketing" \
+                        and not (m.group(2) == "return" and me["role"] == "it_admin"):
                     return self.send(403, {"error": "Only Marketing can do that step"})
+                note = str((body or {}).get("note", "")).strip()[:300] if m.group(2) == "return" else ""
+                if m.group(2) == "return" and me["role"] == "it_admin" and not note:
+                    return self.send(400, {"error": "Say why you are sending it back, so Marketing can fix it"})
                 if m.group(2) is None and me["role"] != "marketing":
                     return self.send(403, {"error": "Only Marketing can create campaigns"})
                 try:
@@ -1414,7 +1936,7 @@ class H(BaseHTTPRequestHandler):
                             if row:
                                 eligible = [r["masked_id"] for r in (mk_pick(row["audience_kind"], row["branch"],
                                                                              row["product"]) or [])]
-                        new = camp_transition(c, cid, me["username"], step, eligible=eligible)
+                        new = camp_transition(c, cid, me["username"], step, eligible=eligible, note=note)
                         if step == "send":
                             camp_create_tasks(c, cid, BY_ID)
                         self.log(me["username"], "campaign", step, f"#{cid} -> {new}")
@@ -1490,7 +2012,7 @@ class H(BaseHTTPRequestHandler):
                 comp = str(body.get("competitor") or "")
                 inf = str(body.get("influencer") or "")
                 tags = [t for t in (body.get("tags") or []) if t in FEEDBACK_TAGS]
-                if comp and comp not in FEEDBACK_COMPETITORS: return self.send(400, {"error": "unknown competitor"})
+                if comp: comp = "Alternative bank"   # never store a bank name
                 if inf and inf not in FEEDBACK_INFLUENCERS: return self.send(400, {"error": "unknown influencer"})
                 fnote = str(body.get("note") or "").strip()[:300]
                 if not (comp or inf or tags or fnote): return self.send(400, {"error": "choose at least one thing to record"})
